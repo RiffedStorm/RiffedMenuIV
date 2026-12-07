@@ -32,7 +32,11 @@ Works in GTA IV, The Lost and Damned and The Ballad of Gay Tony.
 You need three things in the game folder (the one with `GTAIV.exe`):
 
 1. **An ASI loader.** [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases) comes with one, and it's worth having anyway.
-2. **ScriptHook for the Complete Edition:** `ScriptHook.dll` and `aCompleteEditionHook.asi`. The [Mod Dependencies guide](https://gillian-guide.github.io/mod-dependencies/) explains where to get them.
+2. **ScriptHook for the Complete Edition**, which comes in two downloads:
+   - `ScriptHook.dll` from [GTA IV .Net ScriptHook](https://hazardx.com/files/gta4_net_scripthook-83). You only need `ScriptHook.dll` from it.
+   - `aCompleteEditionHook.asi` from the [Compatibility Patch for GTA IV Complete Edition](https://www.lcpdfr.com/downloads/gta4mods/g17media/26726-compatibility-patch-for-gta-iv-complete-edition/).
+
+   The [Mod Dependencies guide](https://gillian-guide.github.io/mod-dependencies/) explains this in more detail.
 3. **RiffedMenu IV:** download `RiffedMenuIV.asi` from [Releases](../../releases/latest) and put it in the same folder.
 
 Then start the game, load a save and press **F4**.
