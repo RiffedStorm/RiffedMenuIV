@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include "imgui.h"
@@ -83,7 +84,7 @@ static bool IsInputMsg(UINT msg)
 }
 
 static volatile DWORD g_lastMouseMsgTick = 0, g_lastKeyMsgTick = 0;   // when the window last got real input messages
-static volatile LONG  g_cntKeyMsg = 0, g_cntDIMouseEv = 0, g_cntDIKeyEv = 0;
+static volatile LONG  g_cntKeyMsg = 0, g_cntDIMouseEv = 0, g_cntDIKeyEv = 0, g_cntPolledClicks = 0, g_cntRawCalls = 0;
 
 static void QueueMsg(UINT msg, WPARAM wp, LPARAM lp, bool ctrl, bool shift, bool alt)
 {
@@ -101,8 +102,6 @@ static void QueueMsg(UINT msg, WPARAM wp, LPARAM lp, bool ctrl, bool shift, bool
 // virtual cursor moved by the mouse deltas, buttons, wheel, and keys/characters. Only used
 // while the window isn't getting real messages of that kind, so the two never double up.
 static volatile LONG g_clientW = 1920, g_clientH = 1080;   // render thread keeps these current
-static float g_vx = -1, g_vy = -1;                          // virtual cursor (DirectInput thread only)
-static bool  g_diButtons[3] = {};
 static BYTE  g_diKeys[256] = {};
 static volatile LONG g_diResetPending = 0;                  // set by the render thread when the menu toggles
 
@@ -116,33 +115,12 @@ static void DIModifiers(bool& ctrl, bool& shift, bool& alt)
     alt   = (g_diKeys[DIK_LMENU] | g_diKeys[DIK_RMENU]) & 0x80;
 }
 
-static void DIMouseMove(LONG dx, LONG dy)
-{
-    if (!dx && !dy) return;
-    if (g_vx < 0) { g_vx = g_clientW * 0.5f; g_vy = g_clientH * 0.5f; }
-    g_vx = std::clamp(g_vx + (float)dx, 0.0f, (float)g_clientW - 1);
-    g_vy = std::clamp(g_vy + (float)dy, 0.0f, (float)g_clientH - 1);
-    bool c, s, a; DIModifiers(c, s, a);
-    QueueMsg(WM_MOUSEMOVE, 0, MAKELPARAM((int)g_vx, (int)g_vy), c, s, a);
-    InterlockedIncrement(&g_cntDIMouseEv);
-}
-
-static void DIMouseButton(int b, bool down)
-{
-    if (b < 0 || b > 2 || g_diButtons[b] == down) return;
-    g_diButtons[b] = down;
-    static const UINT dn[3] = { WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN }, up[3] = { WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP };
-    if (g_vx < 0) { g_vx = g_clientW * 0.5f; g_vy = g_clientH * 0.5f; }
-    bool c, s, a; DIModifiers(c, s, a);
-    QueueMsg(down ? dn[b] : up[b], 0, MAKELPARAM((int)g_vx, (int)g_vy), c, s, a);
-    InterlockedIncrement(&g_cntDIMouseEv);
-}
-
 static void DIMouseWheel(LONG dz)
 {
     if (!dz) return;
     bool c, s, a; DIModifiers(c, s, a);
     QueueMsg(WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)(SHORT)dz), 0, c, s, a);
+    InterlockedIncrement(&g_cntDIMouseEv);
 }
 
 // A DirectInput key (DIK_*, which is a scan code, 0x80+ = E0-extended) changed state.
@@ -205,10 +183,7 @@ static void DIFromState(void* dev, DWORD size, const void* data)
 {
     if (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)) {
         if (MouseMsgsLive()) return;
-        auto* m = (const DIMOUSESTATE*)data;
-        DIMouseMove(m->lX, m->lY);
-        DIMouseWheel(m->lZ);
-        for (int b = 0; b < 3; ++b) DIMouseButton(b, m->rgbButtons[b] & 0x80);
+        DIMouseWheel(((const DIMOUSESTATE*)data)->lZ);   // cursor and buttons come from PollMouse()
     } else if (size == 256) {
         if (KeyMsgsLive()) return;
         auto* k = (const BYTE*)data;
@@ -227,12 +202,7 @@ static void DIFromData(void* dev, DWORD objSize, const DIDEVICEOBJECTDATA* rgdod
         auto* e = (const DIDEVICEOBJECTDATA*)((const BYTE*)rgdod + (size_t)i * objSize);
         if (kind == kDIMouse) {
             switch (e->dwOfs) {
-            case DIMOFS_X: DIMouseMove((LONG)e->dwData, 0); break;
-            case DIMOFS_Y: DIMouseMove(0, (LONG)e->dwData); break;
             case DIMOFS_Z: DIMouseWheel((LONG)e->dwData); break;
-            case DIMOFS_BUTTON0: DIMouseButton(0, e->dwData & 0x80); break;
-            case DIMOFS_BUTTON1: DIMouseButton(1, e->dwData & 0x80); break;
-            case DIMOFS_BUTTON2: DIMouseButton(2, e->dwData & 0x80); break;
             }
         } else if (kind == kDIKeyboard) {
             DIKey(e->dwOfs, e->dwData & 0x80);
@@ -240,13 +210,11 @@ static void DIFromData(void* dev, DWORD objSize, const DIDEVICEOBJECTDATA* rgdod
     }
 }
 
-// Menu just closed or opened: forget held buttons/keys so nothing sticks, recentre the cursor.
+// Menu just closed or opened: forget held keys so nothing sticks.
 static void DIResetIfAsked()
 {
     if (!InterlockedExchange(&g_diResetPending, 0)) return;
-    memset(g_diButtons, 0, sizeof(g_diButtons));
     memset(g_diKeys, 0, sizeof(g_diKeys));
-    g_vx = g_vy = -1;
 }
 
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -278,6 +246,31 @@ static void FeedQueuedInput()
         io.AddKeyEvent(ImGuiMod_Ctrl, q.ctrl);
         io.AddKeyEvent(ImGuiMod_Shift, q.shift);
         io.AddKeyEvent(ImGuiMod_Alt, q.alt);
+    }
+}
+
+// Under Proton the window gets no mouse messages and the game's mouse never goes through the
+// DirectInput calls we hook (test 3), but the OS cursor position and button state are right.
+// So while the menu is open and no real mouse messages arrive, read them every frame. Called
+// after ImGui_ImplWin32_NewFrame so this position wins. Works the same after alt-tab.
+static void PollMouse()
+{
+    static bool held[3] = {};
+    ImGuiIO& io = ImGui::GetIO();
+    if (!Captured() || MouseMsgsLive()) {
+        for (int b = 0; b < 3; ++b) if (held[b]) { held[b] = false; io.AddMouseButtonEvent(b, false); }
+        return;
+    }
+    POINT p{};
+    if (GetCursorPos(&p) && ScreenToClient(g_hwnd, &p)) io.AddMousePosEvent((float)p.x, (float)p.y);
+    bool front = GetForegroundWindow() == g_hwnd;            // clicks in another window aren't ours
+    static const int vk[3] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
+    for (int b = 0; b < 3; ++b) {
+        bool down = front && (GetAsyncKeyState(vk[b]) & 0x8000);
+        if (down == held[b]) continue;
+        held[b] = down;
+        io.AddMouseButtonEvent(b, down);
+        if (down) InterlockedIncrement(&g_cntPolledClicks);
     }
 }
 
@@ -391,6 +384,7 @@ static void DrawFrame(IDirect3DDevice9* dev, bool insideScene, const char* via)
         FeedQueuedInput();
         ImGui_ImplDX9_NewFrame();
         ImGui_ImplWin32_NewFrame();
+        PollMouse();
         ImGui::NewFrame();
         Menu::Render(dev);
         ImGui::EndFrame();
@@ -588,9 +582,9 @@ static DWORD WINAPI Watchdog(LPVOID)
         ReleaseSRWLockShared(&g_slotLock);
         LiveState live = Features::Live();
         if (i < 12 || g_cntFrames == lastFrames)
-            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld keyMsgs=%ld rawInput=%ld dinput=%ld diMouseEv=%ld diKeyEv=%ld",
+            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld keyMsgs=%ld rawInput=%ld rawCalls=%ld dinput=%ld diWheel=%ld diKeyEv=%ld polledClicks=%ld",
                 g_cntPresent, g_cntPresentEx, g_cntSwapPresent, g_cntEndScene, g_cntReset, g_cntFrames, live.ticks, live.inGame,
-                g_cntMouseMsg, g_cntKeyMsg, g_cntRawInput, g_cntDInput, g_cntDIMouseEv, g_cntDIKeyEv);
+                g_cntMouseMsg, g_cntKeyMsg, g_cntRawInput, g_cntRawCalls, g_cntDInput, g_cntDIMouseEv, g_cntDIKeyEv, g_cntPolledClicks);
         lastFrames = g_cntFrames;
     }
     return 0;
@@ -679,6 +673,18 @@ static void NeutralJoystick(void* self, DWORD size, void* data)
     for (DWORD& pov : js->rgdwPOV) pov = 0xFFFFFFFF;
 }
 
+// Which device/format the game polls (diagnostics: tells us how it reads the mouse).
+static void LogStateSizeOnce(void* dev, DWORD size)
+{
+    static std::set<std::pair<void*, DWORD>> seen;
+    static SRWLOCK lock = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&lock);
+    bool fresh = seen.size() < 32 && seen.insert({ dev, size }).second;
+    ReleaseSRWLockExclusive(&lock);
+    if (fresh) Log("GetDeviceState: device %p, %lu bytes (%s)", dev, (unsigned long)size,
+                   size == 256 ? "keyboard" : size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2) ? "mouse" : "other");
+}
+
 template <int N> struct DIHook {
     static inline GetDeviceState_t oState = nullptr;
     static inline GetDeviceData_t  oData  = nullptr;
@@ -686,6 +692,7 @@ template <int N> struct DIHook {
     {
         HRESULT hr = oState(self, size, data);
         InterlockedIncrement(&g_cntDInput);
+        LogStateSizeOnce(self, size);
         if (SUCCEEDED(hr) && Captured() && data) {
             DIResetIfAsked();
             DIFromState(self, size, data);
@@ -721,6 +728,7 @@ static BOOL WINAPI hkClipCursor(const RECT* r)  { return oClipCursor(Captured() 
 static UINT WINAPI hkGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT size, UINT header)
 {
     UINT r = oGetRawInputData(h, cmd, data, size, header);
+    InterlockedIncrement(&g_cntRawCalls);
     if (Captured() && cmd == RID_INPUT && data && r != (UINT)-1 && r >= sizeof(RAWINPUTHEADER)) {
         auto* ri = (RAWINPUT*)data;
         if (ri->header.dwType == RIM_TYPEMOUSE) { ri->data.mouse.lLastX = ri->data.mouse.lLastY = 0; ri->data.mouse.usButtonFlags = 0; ri->data.mouse.usButtonData = 0; }
