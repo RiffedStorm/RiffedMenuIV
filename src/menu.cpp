@@ -538,10 +538,10 @@ static void TabWeapons()
 
     SectionTitle(T("Packs"));
     if (UI::Button(T("Gangster pack"), ImVec2(HalfWidth(), 0))) { Features::Queue([] { Game::GivePack(0); }); Notify(T("Got %s"), T("Gangster pack")); }
-    UI::Hint(T("Baseball bat, pistol, micro SMG, pump shotgun, assault rifle and molotov cocktails."));
+    UI::Hint(T("Baseball bat, pistol, micro SMG, pump shotgun, assault rifle, combat sniper and molotov cocktails."));
     ImGui::SameLine();
     if (UI::Button(T("Military pack"), ImVec2(-1, 0))) { Features::Queue([] { Game::GivePack(1); }); Notify(T("Got %s"), T("Military pack")); }
-    UI::Hint(T("Knife, combat pistol, combat shotgun, SMG, carbine rifle, combat sniper, rocket launcher and grenades."));
+    UI::Hint(T("Knife, combat pistol, combat shotgun, SMG, carbine rifle, sniper rifle, rocket launcher and grenades."));
 
     // One section per type; only weapons of the episode being played. Owned ones are highlighted.
     for (int cat = 0; cat < Game::kWeaponCatCount; ++cat) {

@@ -599,8 +599,8 @@ void GiveWeapon(int id, bool select)
 
 void GivePack(int pack)
 {
-    static const int gangster[] = { 1, 7, 12, 10, 14, 5 };
-    static const int military[] = { 3, 9, 11, 13, 15, 17, 18, 4 };
+    static const int gangster[] = { 1, 7, 12, 10, 14, 17, 5 };
+    static const int military[] = { 3, 9, 11, 13, 15, 16, 18, 4 };
     if (pack == 0) for (int w : gangster) GiveWeapon(w, false);
     else           for (int w : military) GiveWeapon(w, false);
 }
