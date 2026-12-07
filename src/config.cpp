@@ -63,6 +63,8 @@ bool WriteFile(const std::string& path)
     }
     f << "favorites=";
     for (size_t i = 0; i < g_toggles.favorites.size(); ++i) f << (i ? "," : "") << g_toggles.favorites[i];   // model names
+    f << "\nfavoriteCharacters=";
+    for (size_t i = 0; i < g_toggles.favSkins.size(); ++i) f << (i ? "," : "") << g_toggles.favSkins[i];
     f << '\n';
     return true;
 }
@@ -94,6 +96,11 @@ bool ReadFile(const std::string& path)
         g_toggles.favorites.clear();
         std::stringstream ss(it->second);
         for (std::string m; std::getline(ss, m, ',');) if (!m.empty()) g_toggles.favorites.push_back(m);
+    }
+    if (auto it = kv.find("favoriteCharacters"); it != kv.end()) {
+        g_toggles.favSkins.clear();
+        std::stringstream ss(it->second);
+        for (std::string m; std::getline(ss, m, ',');) if (!m.empty()) g_toggles.favSkins.push_back(m);
     }
     return true;
 }
@@ -185,6 +192,7 @@ void ResetOptions()
     Toggles fresh;
     fresh.language = g_toggles.language;
     fresh.favorites = g_toggles.favorites;
+    fresh.favSkins = g_toggles.favSkins;
     g_toggles = fresh;
     g_current.clear();      // no longer that config, so autosave can't write these defaults into it
 }

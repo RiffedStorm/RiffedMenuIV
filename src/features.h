@@ -33,6 +33,7 @@ struct Toggles {
     bool safeModel      = true;    // back to the main character when a mission or cutscene starts
     bool autoFlip       = false;
     std::vector<std::string> favorites;   // model names, in the user's order
+    std::vector<std::string> favSkins;    // favourite characters (ped model names), in the user's order
 
     // World
     bool freezeTime     = false;

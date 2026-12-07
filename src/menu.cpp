@@ -688,34 +688,48 @@ static void TabOutfit()
            T("Switches back to the main character when a mission or cutscene starts - the game crashes in cutscenes with other characters."));
 
     static char filter[64] = "";
-    static int category = 0;      // 0 All, 1+ category n-1
+    static int category = 0;      // 0 All, 1 Favorites, 2+ category n-2
     static int selected = -1;
     ImGui::SetNextItemWidth(HalfWidth());
     UI::SearchBox("##sfilter", T("Search characters..."), filter, sizeof(filter));
     ImGui::SameLine();
     {
-        std::vector<const char*> names{ T("All") };
+        std::vector<const char*> names{ T("All"), T("Favorites") };
         for (int i = 0; i < Game::kSkinCategoryCount; ++i) names.push_back(T(Game::kSkinCategories[i]));
         ImGui::SetNextItemWidth(-1);
         UI::Combo("##scat", &category, names.data(), (int)names.size());
     }
+    auto& favs = g_toggles.favSkins;
+    auto isFav = [&](const char* m) { return std::find(favs.begin(), favs.end(), m) != favs.end(); };
+    auto matches = [&](const Game::SkinEntry& s) {
+        if (s.episode >= 0 && s.episode != g_live.episode) return false;
+        if (category >= 2 && s.cat != category - 2) return false;
+        return ContainsI(SkinName(s), filter) || ContainsI(s.name, filter) || ContainsI(s.model, filter);
+    };
+    // Starred characters first, in the user's order, then the rest.
     std::vector<int> rows;
-    for (int i = 0; i < Game::kSkinCount; ++i) {
-        const Game::SkinEntry& s = Game::kSkins[i];
-        if (s.episode >= 0 && s.episode != g_live.episode) continue;
-        if (category >= 1 && s.cat != category - 1) continue;
-        if (ContainsI(SkinName(s), filter) || ContainsI(s.name, filter) || ContainsI(s.model, filter)) rows.push_back(i);
-    }
+    for (const std::string& m : favs)
+        for (int i = 0; i < Game::kSkinCount; ++i)
+            if (m == Game::kSkins[i].model && matches(Game::kSkins[i])) rows.push_back(i);
+    size_t favRows = rows.size();
+    if (category != 1)
+        for (int i = 0; i < Game::kSkinCount; ++i)
+            if (!isFav(Game::kSkins[i].model) && matches(Game::kSkins[i])) rows.push_back(i);
     auto apply = [](int i) {
         const char* m = Game::kSkins[i].model;
         Features::Queue([m] { Game::ChangeModel(m); });
         Notify(T("Playing as: %s"), SkinName(Game::kSkins[i]));
     };
     float footer = ImGui::GetFrameHeightWithSpacing();
+    int toggleFav = -1;
     if (UI::BeginChild("##slist", ImVec2(0, std::max(S(160), ImGui::GetContentRegionAvail().y - footer)), ImGuiChildFlags_Borders)) {
-        for (int i : rows) {
+        for (size_t r = 0; r < rows.size(); ++r) {
+            int i = rows[r];
             const Game::SkinEntry& s = Game::kSkins[i];
             ImGui::PushID(i);
+            if (StarButton(r < favRows)) toggleFav = i;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", T("Add to or remove from favorites"));
+            ImGui::SameLine();
             const char* cat = T(Game::kSkinCategories[s.cat]);
             ImGui::PushFont(Theme::Small);
             float catW = std::min(ImGui::CalcTextSize(cat).x, ImGui::GetContentRegionAvail().x * 0.45f);
@@ -724,7 +738,7 @@ static void TabOutfit()
             snprintf(label, sizeof(label), "%s##row", SkinName(s));
             ImVec2 rowPos = ImGui::GetCursorScreenPos();
             float rowW = ImGui::GetContentRegionAvail().x;
-            if (UI::Selectable(label, selected == i, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(rowW - catW - S(10), 0))) {
+            if (UI::Selectable(label, selected == i, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap, ImVec2(rowW - catW - S(10), 0))) {
                 selected = i;
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) apply(i);
             }
@@ -734,9 +748,14 @@ static void TabOutfit()
             ImGui::PopFont();
             ImGui::PopID();
         }
-        if (rows.empty()) ImGui::TextDisabled("%s", T("No characters match."));
+        if (rows.empty()) ImGui::TextDisabled("%s", category == 1 && favs.empty() ? T("No favorites yet - click a star to add one.") : T("No characters match."));
     }
     UI::EndChild();
+    if (toggleFav >= 0) {
+        std::string m = Game::kSkins[toggleFav].model;
+        auto it = std::find(favs.begin(), favs.end(), m);
+        if (it == favs.end()) favs.push_back(m); else favs.erase(it);
+    }
     ImGui::BeginDisabled(selected < 0);
     char btn[96];
     snprintf(btn, sizeof(btn), T("Play as %s###skinbtn"), selected >= 0 ? SkinName(Game::kSkins[selected]) : "");
