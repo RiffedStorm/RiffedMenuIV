@@ -68,6 +68,9 @@ struct CarColour { unsigned char r, g, b; };
 const std::vector<CarColour>& CarPalette();
 constexpr int kMaxMoney = 999999999;                // waits for the area to load over the next frames
 void SetTime(int hour, int minute);
+// GTA IV only (the episodes have nothing locked): what the story does when the last island opens.
+constexpr int kIslandCount = 3;           // stat 363 counts opened islands: 3 = all
+void OpenIslands();
 void SetWeather(int id);
 
 // Weathers the menu offers (the game's ids 0-7; 8 and 9 repeat 0 and 2).

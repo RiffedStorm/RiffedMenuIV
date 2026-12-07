@@ -2,3 +2,5 @@ build/
 *.asi
 *.log
 *.dmp
+tools/.ivkey
+tools/h2n.json

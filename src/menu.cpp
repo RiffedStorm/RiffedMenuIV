@@ -891,6 +891,21 @@ static void TabWorld()
     UI::SliderFloat("##aimspeed", &g_toggles.aimSpeed, 0.1f, 1.0f, T("Aiming speed %.2fx"));
     UI::Register(T("Aiming speed"));
     UI::EndSub();
+
+    SectionTitle(T("Islands"));
+    if (g_live.islands < 0) {
+        ImGui::TextDisabled("%s", T("Every island is open in this episode."));
+    } else if (g_live.islands >= Game::kIslandCount) {
+        ImGui::TextDisabled("%s", T("All islands are open."));
+    } else {
+        ImGui::TextWrapped(T("Islands opened by the story: %d of %d"), g_live.islands, Game::kIslandCount);
+        if (UI::Button(T("Open all islands"), ImVec2(-1, 0), UI::Primary)) {
+            Features::Queue(Game::OpenIslands);
+            Notify("%s", T("All islands are open"));
+        }
+        UI::Register(T("Open all islands"));
+        UI::Hint(T("No more bridge roadblocks or 6-star wanted level on the locked islands. Like the story unlock, it stays when you save the game."));
+    }
 }
 
 static void TabSettings()

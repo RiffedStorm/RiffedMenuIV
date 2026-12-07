@@ -79,6 +79,7 @@ struct LiveState {
     int      minute     = 0;
     int      weather    = -1;      // current weather id
     unsigned pedModel   = 0;       // player model hash
+    int      islands    = -1;      // GTA IV: islands opened so far (stat 363, 0-3); -1 in the episodes
     struct Component { signed char drawable, drawables, texture, textures; };
     Component comps[11] = {};      // outfit, see Game::kComponentNames
     int      prop[2]      = { -1, -1 };   // hat, glasses: current index, -1 none

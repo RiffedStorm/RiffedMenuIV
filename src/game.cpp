@@ -564,6 +564,85 @@ void TeleportTo(float x, float y, float z, bool exactZ, float heading)
     StartTeleport(x, y, z, exactZ, heading, "Teleported");
 }
 
+// Islands. From the decompiled main.sco: once a second it compares GET_MAP_AREA_FROM_COORDS with
+// stat 363 and gives 6 stars for an area above it; the police roadblocks (ambpolrdblk) read the same
+// stat; and the bridge road nodes are switched off until it's high enough. The story's unlock does
+// SET_INT_STAT(363, n) and then puts the roads back - the boxes below are main.sco's own list.
+// The stat is saved with the game, like the story's unlock. (The Key to the City achievement is a
+// separate script call, so it isn't awarded.)
+namespace {
+const float kBridgeRoads[][6] = {
+    { 324.3988f, 1772.7960f, 15.9071f, 326.3988f, 1774.7960f, 17.9071f },
+    { 324.7227f, 1790.9030f, 15.8993f, 326.7227f, 1792.9040f, 17.8993f },
+    { -250.7672f, 1574.4190f, 18.4640f, -248.7672f, 1576.4190f, 20.4640f },
+    { -250.6063f, 1586.1820f, 18.4700f, -248.6063f, 1588.1810f, 20.4700f },
+    { 406.4779f, 1019.0810f, 24.9964f, 408.4779f, 1021.0810f, 26.9964f },
+    { 405.8909f, 1002.0760f, 24.9971f, 407.8909f, 1004.0760f, 26.9971f },
+    { 343.9310f, 1001.8830f, 24.9933f, 345.9310f, 1003.8830f, 26.9933f },
+    { 343.6741f, 1018.3430f, 24.9958f, 345.6741f, 1020.3430f, 26.9958f },
+    { 186.7366f, 1004.1820f, 12.7606f, 188.7366f, 1006.1820f, 14.7606f },
+    { 186.2808f, 1016.2030f, 12.7632f, 188.2808f, 1018.2030f, 14.7632f },
+    { 57.1442f, 1022.7430f, 12.7519f, 59.1442f, 1024.7430f, 14.7519f },
+    { 62.0351f, 998.4899f, 12.6632f, 64.0351f, 1000.4900f, 14.6632f },
+    { 534.5321f, 926.0340f, 18.8255f, 536.5321f, 928.0340f, 20.8255f },
+    { 566.8470f, 1052.6240f, 19.2183f, 568.8470f, 1054.6240f, 21.2183f },
+    { 563.9389f, 863.3044f, 18.9432f, 565.9389f, 865.3044f, 20.9432f },
+    { 536.4974f, 1063.3260f, 18.9753f, 538.4974f, 1065.3260f, 20.9753f },
+    { 359.1531f, 1001.0110f, 23.9971f, 363.1531f, 1005.0110f, 27.9971f },
+    { 359.1002f, 1017.7310f, 23.9931f, 363.1002f, 1021.7310f, 27.9931f },
+    { 922.8687f, 258.4485f, 41.7410f, 924.8687f, 260.4485f, 43.7410f },
+    { 933.1332f, 270.8521f, 42.6510f, 935.1332f, 272.8521f, 44.6510f },
+    { 58.3213f, 266.2788f, 13.1656f, 60.3213f, 268.2788f, 15.1656f },
+    { 58.1426f, 254.3634f, 13.1500f, 60.1426f, 256.3634f, 15.1500f },
+    { 918.4953f, 257.8720f, 41.4656f, 920.4953f, 259.8720f, 43.4656f },
+    { 1079.1920f, 295.2245f, 29.0265f, 1081.1920f, 297.2245f, 31.0265f },
+    { 1040.8970f, 211.8671f, 29.4407f, 1042.8970f, 213.8671f, 31.4407f },
+    { 1255.3800f, 276.2214f, 29.0383f, 1257.3800f, 278.2214f, 31.0383f },
+    { 1032.0000f, 256.5693f, 45.9309f, 1034.0000f, 258.5693f, 47.9309f },
+    { 939.2161f, 271.2292f, 43.1650f, 941.2161f, 273.2292f, 45.1650f },
+    { 1101.0000f, 244.0000f, 38.0000f, 1143.0000f, 264.0000f, 50.0000f },
+    { 1242.2500f, 283.7216f, 28.7348f, 1246.2500f, 287.7216f, 32.7348f },
+    { 1250.7760f, 286.3123f, 28.0445f, 1254.7760f, 290.3123f, 32.0440f },
+    { 948.1946f, 263.8566f, 29.1478f, 1243.5090f, 266.2313f, 46.8571f },
+    { 939.6550f, 252.2502f, 38.1398f, 1128.3470f, 261.7325f, 45.9360f },
+    { 1126.3470f, 259.7325f, 38.1398f, 1130.3470f, 264.7325f, 42.1398f },
+    { 1109.4260f, 236.3315f, 39.3171f, 1113.4260f, 240.3315f, 43.3171f },
+    { 1098.0790f, 235.7687f, 39.9848f, 1102.0790f, 239.7687f, 43.9848f },
+    { 893.4251f, -416.4387f, 35.2970f, 895.4252f, -414.4387f, 37.2970f },
+    { 904.7249f, -401.8091f, 35.5112f, 906.7249f, -399.8091f, 37.5112f },
+    { 151.2619f, -415.1043f, 12.7970f, 153.2619f, -413.1043f, 14.7970f },
+    { 151.2308f, -403.2704f, 12.8004f, 153.2308f, -401.2704f, 14.8004f },
+    { 893.4323f, -401.5134f, 35.2968f, 895.4323f, -399.5134f, 37.2968f },
+    { 893.5333f, -416.2766f, 35.2941f, 895.5333f, -414.2766f, 37.2941f },
+    { 169.1912f, -417.1133f, 12.8019f, 171.1912f, -415.1133f, 14.8019f },
+    { 163.6186f, -401.3351f, 12.7867f, 165.6186f, -399.3351f, 14.7867f },
+    { 1006.6330f, -371.5109f, 18.0386f, 1008.6330f, -369.5109f, 21.0386f },
+    { 1001.9170f, -372.5075f, 18.6805f, 1003.9170f, -370.5075f, 21.6805f },
+    { 1148.8940f, -311.5086f, 36.6133f, 1150.8940f, -309.5086f, 39.6133f },
+    { 1136.6020f, -318.0187f, 36.8221f, 1138.6020f, -316.0187f, 39.8221f },
+    { 864.8438f, -420.0366f, 34.9754f, 872.8438f, -412.0366f, 38.9754f },
+    { 1140.6430f, -332.6859f, 35.8139f, 1148.6430f, -324.6859f, 39.8139f },
+    { 1038.2680f, -424.7267f, 16.2177f, 1040.2680f, -422.7267f, 18.2177f },
+    { 904.7388f, -420.0270f, 35.3509f, 906.7388f, -418.0270f, 37.3509f },
+    { -890.1273f, 1156.2480f, 16.0028f, -888.1273f, 1158.2480f, 18.0028f },
+    { -889.6025f, 1167.9580f, 16.0068f, -887.6025f, 1169.9580f, 18.0068f },
+    { -665.2751f, 1171.3170f, 17.4766f, -663.2751f, 1173.3170f, 19.4766f },
+    { -664.7156f, 1159.9680f, 17.5748f, -662.7156f, 1161.9680f, 19.5748f },
+    { -394.8517f, 331.0164f, 12.0720f, -392.8517f, 333.0164f, 14.0720f },
+    { -957.7452f, 778.2900f, 2.3316f, -955.7452f, 780.2900f, 4.3316f },
+    { -945.6961f, 774.6830f, 1.5573f, -943.6961f, 776.6830f, 3.5573f },
+    { -946.1715f, 780.3904f, 1.6094f, -944.1715f, 782.3903f, 3.6094f },
+};
+}
+
+void OpenIslands()
+{
+    if (NATIVE(int, GET_CURRENT_EPISODE) != 0) return;
+    NATIVE(void, SET_INT_STAT, 363, kIslandCount);
+    for (const auto& b : kBridgeRoads) NATIVE(void, SWITCH_ROADS_BACK_TO_ORIGINAL, b[0], b[1], b[2], b[3], b[4], b[5]);
+    Log("Islands: stat 363 -> %d, %d bridge road areas back on", kIslandCount, (int)(sizeof(kBridgeRoads) / sizeof(kBridgeRoads[0])));
+}
+
 void SetTime(int hour, int minute)
 {
     NATIVE(void, SET_TIME_OF_DAY, hour, minute);
@@ -1047,6 +1126,7 @@ void Tick()
         static unsigned long long owned = 0;
         static DWORD lastWeapons = 0;
         static unsigned pedModel = 0;
+        static int islands = -1;
         static LiveState::Component comps[kComponentCount] = {};
         static int props[2] = { -1, -1 }, propCount[2] = { -1, -1 };
         if (g_outfitDirty) { g_outfitDirty = false; NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel); ReadOutfit(comps, props, propCount); }
@@ -1054,6 +1134,7 @@ void Tick()
             lastWeapons = GetTickCount();
             NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel);
             ReadOutfit(comps, props, propCount);
+            islands = episode == 0 ? NATIVE(int, GET_INT_STAT, 363) : -1;
             episode = NATIVE(int, GET_CURRENT_EPISODE);
             owned = 0;
             for (int i = 0; i < kWeaponCount; ++i)
@@ -1063,6 +1144,7 @@ void Tick()
         live.episode = episode;
         live.weapons = owned;
         live.pedModel = pedModel;
+        live.islands = islands;
         memcpy(live.comps, comps, sizeof(comps));
         for (int a = 0; a < 2; ++a) { live.prop[a] = props[a]; live.propCount[a] = propCount[a]; }
         if (g_veh) {
