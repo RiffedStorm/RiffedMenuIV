@@ -17,6 +17,16 @@ Press **F4** in game to open it.
 
 Works in GTA IV, The Lost and Damned and The Ballad of Gay Tony.
 
+## Screenshots
+
+![Player page](screenshots/player.webp)
+
+![Vehicle page](screenshots/vehicle.webp)
+
+![Weapons page](screenshots/weapons.webp)
+
+![World page](screenshots/world.webp)
+
 ## Install
 
 You need three things in the game folder (the one with `GTAIV.exe`):
