@@ -1,0 +1,88 @@
+# RiffedMenu IV
+
+An in-game trainer menu for **GTA IV: The Complete Edition** (Steam). It loads as an `.asi` plugin.
+
+Press **F4** in game to open it.
+
+## Features
+
+- **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip
+- **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost, all four paint colours
+- **Weapons:** every weapon of the episode you're playing, quick packs, infinite ammo, refill, remove all, keep your weapons when busted
+- **Outfit:** change each piece of clothing, hats and glasses, play as story characters, police, gangs and more (your own clothes come back when you switch back)
+- **Teleport:** to your map marker, to saved places, or to coordinates
+- **World:** time, weather, game speed, slow motion while aiming, traffic and pedestrian amount, open all islands early
+- **Settings:** English or Polish, rebindable keys, named configs, update notifications, accent colours, frosted-glass background
+- **Search:** find any option from the search box at the top of the menu
+
+Works in GTA IV, The Lost and Damned and The Ballad of Gay Tony.
+
+## Install
+
+You need three things in the game folder (the one with `GTAIV.exe`):
+
+1. **An ASI loader.** [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases) comes with one, and it's worth having anyway.
+2. **ScriptHook for the Complete Edition:** `ScriptHook.dll` and `aCompleteEditionHook.asi`. The [Mod Dependencies guide](https://gillian-guide.github.io/mod-dependencies/) explains where to get them.
+3. **RiffedMenu IV:** download `RiffedMenuIV.asi` from [Releases](../../releases/latest) and put it in the same folder.
+
+Then start the game, load a save and press **F4**.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| F4 | Open or close the menu |
+| F5 | Noclip on or off |
+| W A S D | Noclip: move where the camera looks |
+| Space / Ctrl | Noclip: up / down |
+| Shift | Noclip: faster |
+
+You can change F4 and F5 in Settings.
+
+## Good to know
+
+- **Single-player only.**
+- **Saving:** anything you change can end up in your save if you save the game. "Open all islands" stays open, like when the story unlocks them.
+- **Playing as another character:** cutscenes only work with the main character. The menu switches you back when a mission starts. You can turn that off in the Outfit tab.
+
+## Something not working?
+
+RiffedMenu IV writes `RiffedMenuIV.log` in the game folder. Send that file to whoever is helping you. Your settings are in the `RiffedMenuIV` folder, which it creates by itself.
+
+- **The menu opens, but nothing changes in the game:** ScriptHook isn't installed. In the menu, Settings > Diagnostics shows "ScriptHook: not available".
+- **The menu doesn't open:** check that the ASI loader is installed and that `RiffedMenuIV.asi` is next to `GTAIV.exe`.
+
+Tested on the Steam Complete Edition (1.2.0.59) with FusionFix.
+
+## Building from source
+
+You need a MinGW cross compiler (`i686-w64-mingw32`), CMake and Ninja.
+
+```bash
+git clone https://github.com/RiffedStorm/RiffedMenuIV.git
+cd RiffedMenuIV
+cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target RiffedMenuIV-release    # -> build/release/RiffedMenuIV.asi
+```
+
+`build.sh` builds and copies the files into the game folder (it expects the repo inside the game folder). While the game runs, it swaps in the new menu without a restart.
+
+## How it works (short version)
+
+Game features go through the game's own script functions (natives), called with Aru's C++ ScriptHook. The menu is drawn with [Dear ImGui](https://github.com/ocornut/imgui), and the Direct3D hooks use [MinHook](https://github.com/TsudaKageyu/minhook).
+
+| File | What's in it |
+|---|---|
+| `src/game.cpp` | Everything that changes the game |
+| `src/menu.cpp` | The menu |
+| `src/config.cpp` | Saved settings |
+| `src/i18n.cpp` | Polish text |
+| `src/hooks.cpp` | Drawing, input, Direct3D hooks |
+| `src/loader.cpp` | Loads the menu part (and reloads it on the fly in dev builds) |
+| `tools/` | Scripts used to study the game's own mission scripts |
+
+Text is drawn with the [Inter](https://fonts.google.com/specimen/Inter) and [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed) fonts (SIL Open Font License 1.1), built into the `.asi`. Their licences are in `assets/fonts`.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Dear ImGui and MinHook keep their own licences (in `external/`).
