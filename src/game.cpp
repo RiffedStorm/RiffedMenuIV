@@ -847,13 +847,19 @@ void TickSafeModel()
     static DWORD last = 0;
     if (GetTickCount() - last < 100) return;
     last = GetTickCount();
+    // HAS_CUTSCENE_LOADED is true in free roam, so only the mission flag counts. The cutscene natives
+    // are logged when they change, to see what an encounter looks like.
+    bool mission = NATIVE(bool, GET_MISSION_FLAG);
+    int cs = NATIVE(bool, HAS_CUTSCENE_LOADED) | NATIVE(bool, HAS_CUTSCENE_FINISHED) << 1;
+    static int lastMission = -1, lastCs = -1;
+    if (mission != lastMission || cs != lastCs) {
+        Log("State: mission flag %d, cutscene loaded %d finished %d", mission, cs & 1, cs >> 1);
+        lastMission = mission; lastCs = cs;
+    }
     unsigned model = 0;
     NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
-    if (model == Hash("player")) return;
-    bool mission = NATIVE(bool, GET_MISSION_FLAG);
-    bool cutscene = NATIVE(bool, HAS_CUTSCENE_LOADED);
-    if (!mission && !cutscene) return;
-    Log("Model: %s started - back to the main character", mission ? "a mission" : "a cutscene");
+    if (model == Hash("player") || !mission) return;
+    Log("Model: a mission started - back to the main character");
     ChangeModel(nullptr);
     g_model.force = true;
     Features::NotifyPush(T("Back to the main character for the mission"));
