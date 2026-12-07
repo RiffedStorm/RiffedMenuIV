@@ -58,6 +58,8 @@ const Pair kPolish[] = {
     { "Game speed", "Prędkość gry" },
     { "Normal", "Normalna" }, { "Slow", "Wolna" }, { "Very slow", "Bardzo wolna" },
     { "Slow motion while aiming", "Spowolnienie przy celowaniu" },
+    { "Aiming speed %.2fx", "Prędkość przy celowaniu %.2fx" },
+    { "Aiming speed", "Prędkość przy celowaniu" },
     { "Time slows down while you hold the right mouse button on foot.", "Czas zwalnia, gdy pieszo trzymasz prawy przycisk myszy." },
 
     // Player (batch 1)

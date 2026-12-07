@@ -40,6 +40,7 @@ struct Toggles {
     int  lockedWeather  = 1;        // Game weather id, see Game::kWeathers
     float gameSpeed     = 1.0f;     // SET_TIME_SCALE, 0.1-1; not saved (starts normal, like noclip)
     bool  aimSlowmo     = false;    // slow motion while holding the right mouse button on foot
+    float aimSpeed      = 0.3f;     // game speed while aiming (saved)
 
     // Interface
     int   menuKey    = 0x73;   // VK_F4

@@ -314,7 +314,7 @@ void TickGameSpeed()
 {
     static float applied = -1;
     float target = std::clamp(g_toggles.gameSpeed, 0.1f, 1.0f);
-    if (g_toggles.aimSlowmo && !g_veh && GameHasKeys() && Key(VK_RBUTTON)) target = std::min(target, 0.3f);
+    if (g_toggles.aimSlowmo && !g_veh && GameHasKeys() && Key(VK_RBUTTON)) target = std::clamp(g_toggles.aimSpeed, 0.1f, 1.0f);
     if (fabsf(target - applied) < 0.001f) return;
     NATIVE(void, SET_TIME_SCALE, target);
     applied = target;

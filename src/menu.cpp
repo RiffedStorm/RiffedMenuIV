@@ -647,6 +647,11 @@ static void TabWorld()
         if (UI::Button(T(kSpeeds[i].name), ImVec2(i == 2 ? -1 : sw, 0))) g_toggles.gameSpeed = kSpeeds[i].v;
     }
     Toggle(T("Slow motion while aiming"), &g_toggles.aimSlowmo, T("Time slows down while you hold the right mouse button on foot."));
+    UI::BeginSub(g_toggles.aimSlowmo);
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##aimspeed", &g_toggles.aimSpeed, 0.1f, 1.0f, T("Aiming speed %.2fx"));
+    UI::Register(T("Aiming speed"));
+    UI::EndSub();
 }
 
 static void TabSettings()
