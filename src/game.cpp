@@ -701,6 +701,47 @@ void SetComponent(int comp, int drawable, int texture)
     g_outfitDirty = true;
 }
 
+// Number of props per model and anchor, learnt when the game refuses an index.
+struct PropLimit { uint32_t model; int anchor; int count; };
+std::vector<PropLimit> g_propLimits;
+
+int PropIndex(int anchor)
+{
+    int idx = -1;
+    NATIVE(void, GET_CHAR_PROP_INDEX, g_ped, anchor, &idx);
+    return idx < 0 || idx > 64 ? -1 : idx;
+}
+
+int KnownPropCount(uint32_t model, int anchor)
+{
+    for (const PropLimit& l : g_propLimits) if (l.model == model && l.anchor == anchor) return l.count;
+    return -1;
+}
+
+void SetPedProp(int anchor, int index)
+{
+    if (!g_ped || anchor < 0 || anchor > 1) return;
+    unsigned model = 0;
+    NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
+    int other = PropIndex(1 - anchor);
+    if (index < 0) {
+        NATIVE(void, CLEAR_ALL_CHAR_PROPS, g_ped);           // clears both: put the other one back
+        if (other >= 0) NATIVE(void, SET_CHAR_PROP_INDEX, g_ped, 1 - anchor, other);
+    } else {
+        Log("Prop: model 0x%08X anchor %d -> %d", model, anchor, index);   // if this is the last line before a crash...
+        NATIVE(void, SET_CHAR_PROP_INDEX, g_ped, anchor, index);
+        if (PropIndex(anchor) != index) {
+            if (KnownPropCount(model, anchor) < 0) g_propLimits.push_back({ model, anchor, index });
+            Log("Prop: the game didn't take it - this model has %d on anchor %d", index, anchor);
+            NATIVE(void, CLEAR_ALL_CHAR_PROPS, g_ped);
+            if (other >= 0) NATIVE(void, SET_CHAR_PROP_INDEX, g_ped, 1 - anchor, other);
+            if (index > 0) Features::NotifyPush(anchor == 0 ? T("No more hats for this character") : T("No more glasses for this character"));
+            else Features::NotifyPush(anchor == 0 ? T("This character has no hats") : T("This character has no glasses"));
+        }
+    }
+    g_outfitDirty = true;
+}
+
 void RandomOutfit()  { if (g_ped) { NATIVE(void, SET_CHAR_RANDOM_COMPONENT_VARIATION, g_ped); g_outfitDirty = true; } }
 
 void DefaultOutfit()
@@ -848,7 +889,7 @@ void TickModel()
     Log("Model: player is now %s (ped %d, %d weapons back)", g_model.name, g_ped, heldN);
 }
 
-void ReadOutfit(LiveState::Component* comps)
+void ReadOutfit(LiveState::Component* comps, int* props, int* propCount)
 {
     for (int c = 0; c < kComponentCount; ++c) {
         int d = NATIVE(int, GET_CHAR_DRAWABLE_VARIATION, g_ped, c);
@@ -858,6 +899,9 @@ void ReadOutfit(LiveState::Component* comps)
         comps[c] = { (signed char)std::clamp(d, 0, 127), (signed char)std::clamp(dn, 0, 127),
                      (signed char)std::clamp(t, 0, 127), (signed char)std::clamp(tn, 0, 127) };
     }
+    unsigned model = 0;
+    NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
+    for (int a = 0; a < 2; ++a) { props[a] = PropIndex(a); propCount[a] = KnownPropCount(model, a); }
 }
 }
 
@@ -915,11 +959,12 @@ void Tick()
         static DWORD lastWeapons = 0;
         static unsigned pedModel = 0;
         static LiveState::Component comps[kComponentCount] = {};
-        if (g_outfitDirty) { g_outfitDirty = false; NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel); ReadOutfit(comps); }
+        static int props[2] = { -1, -1 }, propCount[2] = { -1, -1 };
+        if (g_outfitDirty) { g_outfitDirty = false; NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel); ReadOutfit(comps, props, propCount); }
         if (GetTickCount() - lastWeapons > 500) {
             lastWeapons = GetTickCount();
             NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel);
-            ReadOutfit(comps);
+            ReadOutfit(comps, props, propCount);
             episode = NATIVE(int, GET_CURRENT_EPISODE);
             owned = 0;
             for (int i = 0; i < kWeaponCount; ++i)
@@ -930,6 +975,7 @@ void Tick()
         live.weapons = owned;
         live.pedModel = pedModel;
         memcpy(live.comps, comps, sizeof(comps));
+        for (int a = 0; a < 2; ++a) { live.prop[a] = props[a]; live.propCount[a] = propCount[a]; }
         if (g_veh) {
             live.inVehicle = true;
             unsigned body = 0;

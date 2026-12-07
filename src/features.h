@@ -79,6 +79,8 @@ struct LiveState {
     unsigned pedModel   = 0;       // player model hash
     struct Component { signed char drawable, drawables, texture, textures; };
     Component comps[11] = {};      // outfit, see Game::kComponentNames
+    int      prop[2]      = { -1, -1 };   // hat, glasses: current index, -1 none
+    int      propCount[2] = { -1, -1 };   // known number of props for this model, -1 not known yet
 };
 
 extern Toggles g_toggles;

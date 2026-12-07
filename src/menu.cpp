@@ -632,6 +632,37 @@ static void TabOutfit()
             }
             ImGui::PopID();
         }
+        // Hat and glasses: "None" or 1..N; N is only known once the game refused the next one.
+        static const char* const kPropNames[2] = { "Hat", "Glasses" };
+        for (int a = 0; a < 2; ++a) {
+            int cur = g_live.prop[a], count = g_live.propCount[a];
+            if (count == 0) continue;
+            ImGui::TableNextRow();
+            ImGui::PushID(100 + a);
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(T(kPropNames[a]));
+            ImGui::TableSetColumnIndex(1);
+            float w = ImGui::GetContentRegionAvail().x, bw = ImGui::GetFrameHeight();
+            int next = -2;
+            if (UI::Button("<", ImVec2(bw, 0))) next = cur < 0 ? (count > 0 ? count - 1 : -1) : cur - 1;
+            ImGui::SameLine(0, S(4));
+            char text[32];
+            if (cur < 0) snprintf(text, sizeof(text), "%s", T("None"));
+            else if (count > 0) snprintf(text, sizeof(text), "%d / %d", cur + 1, count);
+            else snprintf(text, sizeof(text), "%d", cur + 1);
+            float mid = w - 2 * bw - 2 * S(4);
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::Dummy(ImVec2(mid, ImGui::GetFrameHeight()));
+            ImVec2 ts = ImGui::CalcTextSize(text);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + (mid - ts.x) * 0.5f, p.y + (ImGui::GetFrameHeight() - ts.y) * 0.5f),
+                                                ImGui::GetColorU32(ImGuiCol_Text), text);
+            ImGui::SameLine(0, S(4));
+            if (UI::Button(">", ImVec2(bw, 0))) next = (count > 0 && cur + 1 >= count) ? -1 : cur + 1;
+            if (next != -2) Features::Queue([a, next] { Game::SetPedProp(a, next); });
+            ImGui::PopID();
+            ++shown;
+        }
         ImGui::EndTable();
     }
     if (!shown) ImGui::TextDisabled("%s", T("This character has no clothes to change."));

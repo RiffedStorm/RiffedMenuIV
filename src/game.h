@@ -50,6 +50,9 @@ constexpr int kComponentCount = 11;
 extern const char* const kComponentNames[];
 void SetComponent(int comp, int drawable, int texture);
 void RandomOutfit();
+// Props: anchor 0 hat/helmet, 1 glasses. index -1 removes it. No native gives the number of props a
+// model has, so the setter reads the result back: when the game didn't take the index, that's the end.
+void SetPedProp(int anchor, int index);
 void DefaultOutfit();                     // the model's default clothes; the story character: the clothes he last wore
 // Player models. ChangeModel keeps weapons, health and armour; it waits for the model over the next frames.
 struct SkinEntry { const char* model; const char* name; int cat; int episode; };   // episode as WeaponEntry
