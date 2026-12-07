@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 // Native signatures used here (GTA IV): handles (Player, Ped, Vehicle) are ints, "out"
 // arguments are pointers, floats travel as their bit pattern. Every native is looked up by
@@ -135,6 +136,66 @@ void SetPedGod(bool on)
     g_godPed = on;
 }
 
+void TickPlayerExtras()
+{
+    static bool first = true, wasFrozen = false;
+    static int tiredApplied = -1;
+    static DWORD lastRegen = GetTickCount();
+    static float healthAcc = 0, armourAcc = 0;
+
+    if (g_toggles.infiniteArmour) {
+        unsigned ar = 0;
+        NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
+        if (ar < 100) NATIVE(void, ADD_ARMOUR_TO_CHAR, g_ped, 100u - ar);
+    }
+
+    // Re-applied every second too, in case a mission script changes it.
+    static DWORD lastTired = 0;
+    if (tiredApplied != (int)g_toggles.neverTired || GetTickCount() - lastTired > 1000) {
+        if (g_toggles.neverTired || tiredApplied == 1)
+            NATIVE(void, SET_PLAYER_NEVER_GETS_TIRED, g_player, g_toggles.neverTired);
+        tiredApplied = g_toggles.neverTired;
+        lastTired = GetTickCount();
+    }
+
+    // Freeze wanted: turning it on keeps the current level; on the first tick the saved one.
+    if (g_toggles.freezeWanted && !g_toggles.neverWanted) {
+        unsigned w = 0;
+        NATIVE(void, STORE_WANTED_LEVEL, g_player, &w);
+        if (!wasFrozen && !first) g_toggles.frozenWanted = (int)w;
+        if ((int)w != g_toggles.frozenWanted) SetWanted(g_toggles.frozenWanted);
+    }
+    wasFrozen = g_toggles.freezeWanted && !g_toggles.neverWanted;
+
+    DWORD now = GetTickCount();
+    float dt = std::min(now - lastRegen, 1000ul) / 1000.0f;
+    lastRegen = now;
+    if ((g_toggles.regenHealth || g_toggles.regenArmour) && !NATIVE(bool, IS_CHAR_DEAD, g_ped)) {
+        float step = std::clamp(g_toggles.regenRate, 1, 50) * dt;
+        if (g_toggles.regenHealth) {
+            unsigned hp = 0;
+            NATIVE(void, GET_CHAR_HEALTH, g_ped, &hp);
+            healthAcc = hp < 200 ? healthAcc + step : 0;
+            if (healthAcc >= 1) {
+                unsigned add = (unsigned)healthAcc;
+                healthAcc -= add;
+                NATIVE(void, SET_CHAR_HEALTH, g_ped, std::min(200u, hp + add));
+            }
+        }
+        if (g_toggles.regenArmour) {
+            unsigned ar = 0;
+            NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
+            armourAcc = ar < 100 ? armourAcc + step : 0;
+            if (armourAcc >= 1) {
+                unsigned add = std::min((unsigned)armourAcc, 100u - ar);
+                armourAcc -= (unsigned)armourAcc;
+                NATIVE(void, ADD_ARMOUR_TO_CHAR, g_ped, add);
+            }
+        }
+    }
+    first = false;
+}
+
 void TickPlayer()
 {
     if (g_toggles.godMode) {
@@ -166,6 +227,18 @@ void TickPlayer()
             }
         }
     }
+}
+
+// Auto flip: on its roof and nearly stopped for a second.
+void TickAutoFlip()
+{
+    static DWORD since = 0;
+    if (!g_toggles.autoFlip || !g_veh || !NATIVE(bool, IS_CAR_UPSIDEDOWN, g_veh)) { since = 0; return; }
+    float speed = 0;
+    NATIVE(void, GET_CAR_SPEED, g_veh, &speed);
+    if (speed > 3.0f) { since = 0; return; }
+    if (!since) since = GetTickCount();
+    else if (GetTickCount() - since > 1000) { FlipVehicle(); since = 0; }
 }
 
 void TickVehicle()
@@ -246,6 +319,7 @@ void SetWanted(int stars)
 {
     if (g_player < 0) return;
     stars = std::clamp(stars, 0, 6);
+    g_toggles.frozenWanted = stars;                  // a frozen level follows the pick
     if (stars == 0) { NATIVE(void, CLEAR_WANTED_LEVEL, g_player); return; }
     NATIVE(void, ALTER_WANTED_LEVEL, g_player, (unsigned)stars);
     NATIVE(void, APPLY_WANTED_LEVEL_CHANGE_NOW, g_player);
@@ -379,6 +453,55 @@ void SetWeather(int id)
     g_toggles.lockedWeather = id;                                 // a locked weather follows the pick
 }
 
+void SetMoney(int amount)
+{
+    amount = std::clamp(amount, 0, kMaxMoney);
+    int cur = 0;
+    NATIVE(void, STORE_SCORE, g_player, &cur);
+    if (amount != cur) NATIVE(void, ADD_SCORE, g_player, amount - cur);
+}
+
+void BoostVehicle()
+{
+    if (!VehicleExists(g_veh)) return;
+    float speed = 0;
+    NATIVE(void, GET_CAR_SPEED, g_veh, &speed);
+    NATIVE(void, SET_CAR_FORWARD_SPEED, g_veh, speed + 20.0f);   // m/s, about +70 km/h
+}
+
+void SetCarColour(int slot, int colour)
+{
+    if (!VehicleExists(g_veh)) return;
+    int c1 = 0, c2 = 0;
+    NATIVE(void, GET_CAR_COLOURS, g_veh, &c1, &c2);
+    (slot ? c2 : c1) = colour;
+    NATIVE(void, CHANGE_CAR_COLOUR, g_veh, c1, c2);
+}
+
+const std::vector<CarColour>& CarPalette()
+{
+    static std::vector<CarColour> pal;
+    static bool loaded = false;
+    if (loaded) return pal;
+    loaded = true;
+    FILE* f = fopen((GameDir() + "common\\data\\carcols.dat").c_str(), "r");
+    if (!f) { Log("carcols.dat not found - no colour chips"); return pal; }
+    char line[256];
+    bool inCol = false;
+    while (fgets(line, sizeof(line), f)) {
+        if (char* h = strchr(line, '#')) *h = 0;
+        char word[16] = "";
+        sscanf(line, "%15s", word);
+        if (!inCol) { inCol = strcmp(word, "col") == 0; continue; }
+        if (strcmp(word, "end") == 0) break;
+        int r, g, b;
+        if (sscanf(line, " %d , %d , %d", &r, &g, &b) == 3) pal.push_back({ (unsigned char)r, (unsigned char)g, (unsigned char)b });
+    }
+    fclose(f);
+    Log("Car palette: %d colours", (int)pal.size());
+    return pal;
+}
+
 void SpawnVehicle(const char* model, bool inside)
 {
     uint32_t hash = Hash(model);
@@ -419,7 +542,9 @@ void Tick()
         Features::RunQueued();
         if (NATIVE(bool, IS_PLAYER_PLAYING, g_player)) {
             TickPlayer();
+            TickPlayerExtras();
             TickVehicle();
+            TickAutoFlip();
             TickSpawn();
             TickTeleport();
         }
@@ -433,6 +558,9 @@ void Tick()
         live.health = (int)hp;
         live.armour = (int)ar;
         live.wanted = (int)w;
+        int money = 0;
+        NATIVE(void, STORE_SCORE, g_player, &money);
+        live.money = money;
         if (g_veh) {
             live.inVehicle = true;
             unsigned body = 0;
@@ -442,6 +570,9 @@ void Tick()
             unsigned model = 0;
             NATIVE(void, GET_CAR_MODEL, g_veh, &model);
             live.vehModel = model;
+            int c1 = -1, c2 = -1;
+            NATIVE(void, GET_CAR_COLOURS, g_veh, &c1, &c2);
+            live.colour1 = c1; live.colour2 = c2;
         }
     }
     Features::SetLive(live);

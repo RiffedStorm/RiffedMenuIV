@@ -15,11 +15,19 @@ struct Toggles {
     bool neverWanted    = false;
     bool infiniteAmmo   = false;
     int  wantedLevel    = 0;        // last value picked on the slider
+    bool infiniteArmour = false;
+    bool neverTired     = false;    // unlimited sprint
+    bool freezeWanted   = false;
+    int  frozenWanted   = 0;        // the level held while frozen
+    bool regenHealth    = false;
+    bool regenArmour    = false;
+    int  regenRate      = 5;        // points per second
 
     // Vehicle
     bool vehicleGod     = false;
     bool autoRepair     = false;
     bool spawnInside    = true;
+    bool autoFlip       = false;
     std::vector<std::string> favorites;   // model names, in the user's order
 
     // World
@@ -51,6 +59,9 @@ struct LiveState {
     float    engHealth  = 0;       // engine, -4000..1000
     unsigned vehModel   = 0;       // model hash
     unsigned ticks      = 0;
+    int      money      = 0;
+    int      colour1    = -1;      // vehicle colours (carcols.dat indices)
+    int      colour2    = -1;
     int      hour       = 0;       // time of day
     int      minute     = 0;
     int      weather    = -1;      // current weather id

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 // Game features. Everything here except the vehicle table runs on ScriptHook's script thread
 // (Game::Tick, and the lambdas the menu queues with Features::Queue).
@@ -24,7 +25,15 @@ void SetWanted(int stars);
 void RepairVehicle();
 void FlipVehicle();
 void SpawnVehicle(const char* model, bool inside);   // waits for the model over the next frames
-void TeleportToWaypoint();                // waits for the area to load over the next frames
+void TeleportToWaypoint();
+void SetMoney(int amount);
+void BoostVehicle();
+void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary
+
+// The game's car paint palette, read from common\data\carcols.dat (index = colour id).
+struct CarColour { unsigned char r, g, b; };
+const std::vector<CarColour>& CarPalette();
+constexpr int kMaxMoney = 999999999;                // waits for the area to load over the next frames
 void SetTime(int hour, int minute);
 void SetWeather(int id);
 

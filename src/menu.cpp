@@ -195,6 +195,8 @@ static void TabPlayer()
         ImGui::TableNextColumn(); Toggle(T("God mode"), &g_toggles.godMode, T("Bullet, fire, explosion, collision and melee proof, and health stays full."));
         ImGui::TableNextColumn(); Toggle(T("Infinite ammo"), &g_toggles.infiniteAmmo, T("Keeps the magazine and the reserve of the weapon in your hands full - no reloading."));
         ImGui::TableNextColumn(); Toggle(T("Never wanted"), &g_toggles.neverWanted, T("The police never chase you: any wanted level is cleared at once."));
+        ImGui::TableNextColumn(); Toggle(T("Infinite armour"), &g_toggles.infiniteArmour, T("Your armour stays full."));
+        ImGui::TableNextColumn(); Toggle(T("Unlimited sprint"), &g_toggles.neverTired, T("You never get tired from running or swimming."));
         ImGui::EndTable();
     }
 
@@ -213,6 +215,38 @@ static void TabPlayer()
     ImGui::SameLine();
     if (UI::Button(T("Full armour"), ImVec2(-1, 0))) { Features::Queue(Game::FullArmour); Notify("%s", T("Armour refilled")); }
 
+    SectionTitle(T("Regeneration"));
+    if (ImGui::BeginTable("##regen", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Health regeneration"), &g_toggles.regenHealth, T("Slowly refills your health."));
+        ImGui::TableNextColumn(); Toggle(T("Armour regeneration"), &g_toggles.regenArmour, T("Slowly refills your armour."));
+        ImGui::EndTable();
+    }
+    ImGui::BeginDisabled(!g_toggles.regenHealth && !g_toggles.regenArmour);
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderInt("##regenrate", &g_toggles.regenRate, 1, 50, T("%d per second"));
+    UI::Register(T("Regeneration speed"));
+    ImGui::EndDisabled();
+
+    SectionTitle(T("Money"));
+    ImGui::Text(T("Cash: $%d"), g_live.money);
+    static char moneyBuf[16] = "";
+    float tw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    ImGui::SetNextItemWidth(tw);
+    bool enter = UI::InputTextWithHint("##money", T("Amount"), moneyBuf, sizeof(moneyBuf),
+                                       ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (UI::Button(T("Set money"), ImVec2(tw, 0)) || enter) {
+        long long v = atoll(moneyBuf);
+        int amount = (int)std::clamp(v, 0LL, (long long)Game::kMaxMoney);
+        Features::Queue([amount] { Game::SetMoney(amount); });
+        Notify(T("Money set to $%d"), amount);
+    }
+    ImGui::SameLine();
+    if (UI::Button(T("Max money"), ImVec2(-1, 0))) {
+        Features::Queue([] { Game::SetMoney(Game::kMaxMoney); });
+        Notify(T("Money set to $%d"), Game::kMaxMoney);
+    }
+
     SectionTitle(T("Wanted level"));
     int wanted = g_live.wanted;
     ImGui::BeginDisabled(g_toggles.neverWanted);
@@ -226,6 +260,7 @@ static void TabPlayer()
     if (UI::Button(T("Clear wanted level"), ImVec2(w, 0))) { Features::Queue([] { Game::SetWanted(0); }); Notify("%s", T("Wanted level cleared")); }
     ImGui::SameLine();
     if (UI::Button(T("Six stars"), ImVec2(-1, 0))) Features::Queue([] { Game::SetWanted(6); });
+    Toggle(T("Freeze wanted level"), &g_toggles.freezeWanted, T("Your wanted level stays where it is: it can't rise or drop."));
     ImGui::EndDisabled();
     if (g_toggles.neverWanted) ImGui::TextDisabled("%s", T("Turn off Never wanted to change your wanted level."));
 }
@@ -239,6 +274,41 @@ static void Spawn(const Game::VehicleEntry& v)
     bool inside = g_toggles.spawnInside;
     Features::Queue([model, inside] { Game::SpawnVehicle(model.c_str(), inside); });
     Notify(T("Spawning %s"), v.name);
+}
+
+// The game's paint palette as chips; clicking one paints the chosen part of the current vehicle.
+static void CarColours()
+{
+    using namespace Theme;
+    if (!g_live.inVehicle) { ImGui::TextDisabled("%s", T("Get in a vehicle to change its colours.")); return; }
+    static int slot = 0;
+    const char* slots[] = { T("Primary"), T("Secondary") };
+    UI::Segmented("##colslot", &slot, slots, 2);
+    UI::Register(T("Colours"));
+    const auto& pal = Game::CarPalette();
+    int current = slot ? g_live.colour2 : g_live.colour1;
+    float d = S(24), gap = S(6);
+    int perRow = std::max(1, (int)((ImGui::GetContentRegionAvail().x + gap) / (d + gap)));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < (int)pal.size(); ++i) {
+        if (i % perRow) ImGui::SameLine(0, gap);
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(i);
+        bool click = ImGui::InvisibleButton("##chip", ImVec2(d, d));
+        bool hov = ImGui::IsItemHovered();
+        ImGui::PopID();
+        if (click) { int s = slot, c = i; Features::Queue([s, c] { Game::SetCarColour(s, c); }); }
+        if (hov) ImGui::SetTooltip(T("Colour %d"), i);
+        const Game::CarColour& c = pal[i];
+        ImVec2 q(p.x + d, p.y + d);
+        dl->AddRectFilled(p, q, IM_COL32(c.r, c.g, c.b, (int)(255 * ImGui::GetStyle().Alpha)), S(5));
+        bool cur = i == current;
+        if (cur || hov) dl->AddRect(ImVec2(p.x - S(2), p.y - S(2)), ImVec2(q.x + S(2), q.y + S(2)), Col(cur ? P.accent : P.textDim), S(6), 0, S(2));
+        if (cur) {
+            bool light = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f > 140;
+            Icons::Draw(dl, Icons::Check, ImVec2(p.x + d * 0.5f, p.y + d * 0.5f), d * 0.55f, light ? IM_COL32(16, 18, 22, 230) : IM_COL32(240, 240, 240, 230));
+        }
+    }
 }
 
 static void TabVehicle()
@@ -256,13 +326,21 @@ static void TabVehicle()
     if (ImGui::BeginTable("##vtoggles", 2)) {
         ImGui::TableNextColumn(); Toggle(T("Indestructible vehicle"), &g_toggles.vehicleGod, T("The vehicle you're in takes no damage, its tyres can't burst, and any damage is repaired."));
         ImGui::TableNextColumn(); Toggle(T("Auto repair"), &g_toggles.autoRepair, T("Repairs the vehicle you're in as soon as it gets damaged."));
+        ImGui::TableNextColumn(); Toggle(T("Auto flip"), &g_toggles.autoFlip, T("Puts the vehicle you're in back on its wheels when it lands on its roof."));
         ImGui::EndTable();
     }
     ImGui::BeginDisabled(!g_live.inVehicle);
-    if (UI::Button(T("Repair"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::RepairVehicle); Notify("%s", T("Vehicle repaired")); }
+    float vw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    if (UI::Button(T("Repair"), ImVec2(vw, 0))) { Features::Queue(Game::RepairVehicle); Notify("%s", T("Vehicle repaired")); }
     ImGui::SameLine();
-    if (UI::Button(T("Flip upright"), ImVec2(-1, 0))) Features::Queue(Game::FlipVehicle);
+    if (UI::Button(T("Flip upright"), ImVec2(vw, 0))) Features::Queue(Game::FlipVehicle);
+    ImGui::SameLine();
+    if (UI::Button(T("Boost"), ImVec2(-1, 0))) Features::Queue(Game::BoostVehicle);
+    UI::Hint(T("A push forward for the vehicle you're in."));
     ImGui::EndDisabled();
+
+    SectionTitle(T("Colours"));
+    CarColours();
 
     SectionTitle(T("Spawner"));
     static char filter[64] = "";
