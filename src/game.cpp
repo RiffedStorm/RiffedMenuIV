@@ -325,40 +325,15 @@ void FlipVehicle()
     NATIVE(void, SET_CAR_ON_GROUND_PROPERLY, g_veh);
 }
 
-// The waypoint is the blip with icon 8. DOES_BLIP_EXIST may only know script blips, so a blip
-// counts when it has coordinates. If the direct lookup fails, walk every icon's blips and take
-// one whose sprite is 8; either way the log says what the game returned.
-bool BlipCoords(int blip, float* v)
+// The waypoint is the blip with icon 8 (BlipIcon.Misc_Waypoint). DOES_BLIP_EXIST is not checked:
+// a blip counts when it has coordinates. The game removes the waypoint when you arrive.
+bool FindWaypoint(float* v)
 {
     v[0] = v[1] = v[2] = 0;
+    int blip = NATIVE(int, GET_FIRST_BLIP_INFO_ID, 8);
     if (!blip) return false;
     NATIVE(void, GET_BLIP_COORDS, blip, v);
     return v[0] != 0.0f || v[1] != 0.0f;
-}
-
-bool FindWaypoint(float* v)
-{
-    int blip = NATIVE(int, GET_FIRST_BLIP_INFO_ID, 8);
-    bool exists = blip && NATIVE(bool, DOES_BLIP_EXIST, blip);
-    bool ok = BlipCoords(blip, v);
-    Log("Teleport: GET_FIRST_BLIP_INFO_ID(8) -> %d, exists %d, coords %.1f %.1f %.1f", blip, exists, v[0], v[1], v[2]);
-    if (ok) return true;
-
-    int found = 0;
-    for (int icon = 0; icon < 100 && !found; ++icon) {
-        int b = NATIVE(int, GET_FIRST_BLIP_INFO_ID, icon);
-        for (int n = 0; b && n < 64; ++n, b = NATIVE(int, GET_NEXT_BLIP_INFO_ID, icon)) {
-            float c[4];
-            BlipCoords(b, c);
-            int sprite = NATIVE(int, GET_BLIP_SPRITE, b);
-            int type = NATIVE(int, GET_BLIP_INFO_ID_TYPE, b);
-            int display = NATIVE(int, GET_BLIP_INFO_ID_DISPLAY, b);
-            Log("  blip %d: icon list %d, sprite %d, type %d, display %d, at %.1f %.1f %.1f", b, icon, sprite, type, display, c[0], c[1], c[2]);
-            if (sprite == 8 && (c[0] != 0.0f || c[1] != 0.0f)) { found = b; memcpy(v, c, sizeof(c)); break; }
-        }
-    }
-    Log("Teleport: blip scan %s", found ? "found the waypoint" : "found no waypoint");
-    return found != 0;
 }
 
 const WeatherEntry kWeathers[] = {
