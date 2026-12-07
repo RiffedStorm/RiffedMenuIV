@@ -4,3 +4,6 @@ build/
 *.dmp
 tools/.ivkey
 tools/h2n.json
+
+# Private working notes
+docs/NOTES.md
