@@ -111,7 +111,11 @@ bool VehicleExists(int v) { return v && NATIVE(bool, DOES_VEHICLE_EXIST, v); }
 void SetVehicleGod(int v, bool on)
 {
     if (!VehicleExists(v)) return;
-    NATIVE(void, SET_CAR_CAN_BE_DAMAGED, v, !on);
+    // Not SET_CAR_CAN_BE_DAMAGED(false): then the health never drops, so dents (which the game
+    // still draws) are never noticed and repaired. Proof against everything but collisions; a
+    // collision lowers the health and TickVehicle repairs it on the next frame, dents included.
+    NATIVE(void, SET_CAR_CAN_BE_DAMAGED, v, true);
+    NATIVE(void, SET_CAR_PROOFS, v, on, on, on, false, on);      // bullet, fire, explosion, collision, melee
     NATIVE(void, SET_CAR_CAN_BE_VISIBLY_DAMAGED, v, !on);
     NATIVE(void, SET_CAN_BURST_CAR_TYRES, v, !on);
 }

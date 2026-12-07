@@ -731,6 +731,8 @@ static UINT WINAPI hkGetRawInputData(HRAWINPUT h, UINT cmd, LPVOID data, PUINT s
     InterlockedIncrement(&g_cntRawCalls);
     if (Captured() && cmd == RID_INPUT && data && r != (UINT)-1 && r >= sizeof(RAWINPUTHEADER)) {
         auto* ri = (RAWINPUT*)data;
+        if (ri->header.dwType == RIM_TYPEMOUSE && (ri->data.mouse.usButtonFlags & RI_MOUSE_WHEEL) && !MouseMsgsLive())
+            DIMouseWheel((SHORT)ri->data.mouse.usButtonData);   // the game reads the mouse this way under Proton
         if (ri->header.dwType == RIM_TYPEMOUSE) { ri->data.mouse.lLastX = ri->data.mouse.lLastY = 0; ri->data.mouse.usButtonFlags = 0; ri->data.mouse.usButtonData = 0; }
         else if (ri->header.dwType == RIM_TYPEKEYBOARD) { ri->data.keyboard.VKey = 0xFF; ri->data.keyboard.MakeCode = 0; }
     }
