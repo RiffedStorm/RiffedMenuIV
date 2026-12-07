@@ -103,6 +103,12 @@ int g_veh = 0;       // vehicle the player is using, 0 when on foot
 int  g_godVeh = 0;
 bool g_godPed = true;    // true at start: if god mode is off, clear it once (a previous core may have set it)
 
+// Teleport to the map waypoint. The game only loads the ground near the player, so: move there
+// frozen high above the point, ask for the collision, then look for the ground each frame and
+// put the player (or the vehicle they drive) on it. Gives up after 4 s and drops at sea level.
+struct PendingTeleport { bool active = false; float x = 0, y = 0; int entity = 0; bool car = false; DWORD since = 0; int frames = 0; };
+PendingTeleport g_tp;
+
 struct PendingSpawn { bool active = false; uint32_t model = 0; bool inside = false; DWORD since = 0; char name[48] = ""; };
 PendingSpawn g_spawn;
 
@@ -244,6 +250,70 @@ void SetWanted(int stars)
     NATIVE(void, APPLY_WANTED_LEVEL_CHANGE_NOW, g_player);
 }
 
+void PlaceEntity(int e, bool car, float x, float y, float z)
+{
+    if (car) NATIVE(void, SET_CAR_COORDINATES, e, x, y, z);
+    else     NATIVE(void, SET_CHAR_COORDINATES, e, x, y, z);
+}
+
+void Freeze(int e, bool car, bool on)
+{
+    if (car) NATIVE(void, FREEZE_CAR_POSITION, e, on);
+    else     NATIVE(void, FREEZE_CHAR_POSITION, e, on);
+}
+
+void TickTeleport()
+{
+    if (!g_tp.active) return;
+    bool exists = g_tp.car ? VehicleExists(g_tp.entity) : NATIVE(bool, DOES_CHAR_EXIST, g_tp.entity);
+    if (!exists) { g_tp.active = false; return; }
+    ++g_tp.frames;
+    NATIVE(void, REQUEST_COLLISION_AT_POSN, g_tp.x, g_tp.y, 200.0f);
+    if (g_tp.frames == 2) NATIVE(void, LOAD_ALL_OBJECTS_NOW);   // stream the area in right away (one short hitch)
+    float ground = 0;
+    for (float from : { 1000.0f, 400.0f, 150.0f }) {
+        float z = 0;
+        NATIVE(void, GET_GROUND_Z_FOR_3D_COORD, g_tp.x, g_tp.y, from, &z);
+        if (z != 0.0f) { ground = z; break; }
+    }
+    bool timedOut = GetTickCount() - g_tp.since > 4000;
+    if (ground == 0.0f && !timedOut) return;
+    float z = ground != 0.0f ? ground + 1.0f : 1.0f;
+    PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, z);
+    Freeze(g_tp.entity, g_tp.car, false);
+    g_tp.active = false;
+    Log("Teleport: waypoint %.1f %.1f -> z %.1f after %d frames%s", g_tp.x, g_tp.y, z, g_tp.frames, timedOut ? " (no ground found)" : "");
+    Features::NotifyPush(T("Teleported to the waypoint"));
+}
+
+// Time and weather holds. Turning a hold on keeps what the game shows at that moment; on the
+// first tick (game start, hot reload) the saved time/weather is used instead.
+void TickWorld(LiveState& live)
+{
+    static bool first = true, wasFrozen = false, wasLocked = false;
+    int h = 0, m = 0, w = -1;
+    NATIVE(void, GET_TIME_OF_DAY, &h, &m);
+    NATIVE(void, GET_CURRENT_WEATHER, &w);
+
+    if (g_toggles.freezeTime) {
+        if (!wasFrozen && !first) { g_toggles.frozenHour = h; g_toggles.frozenMinute = m; }
+        if (h != g_toggles.frozenHour || m != g_toggles.frozenMinute) {
+            NATIVE(void, SET_TIME_OF_DAY, g_toggles.frozenHour, g_toggles.frozenMinute);
+            h = g_toggles.frozenHour; m = g_toggles.frozenMinute;
+        }
+    }
+    if (g_toggles.lockWeather) {
+        if (!wasLocked && !first && w >= 0) g_toggles.lockedWeather = w;
+        if (w != g_toggles.lockedWeather) { NATIVE(void, FORCE_WEATHER_NOW, g_toggles.lockedWeather); w = g_toggles.lockedWeather; }
+    } else if (wasLocked) {
+        NATIVE(void, RELEASE_WEATHER);
+    }
+    wasFrozen = g_toggles.freezeTime;
+    wasLocked = g_toggles.lockWeather;
+    first = false;
+    live.hour = h; live.minute = m; live.weather = w;
+}
+
 void RepairVehicle() { if (VehicleExists(g_veh)) NATIVE(void, FIX_CAR, g_veh); }
 
 void FlipVehicle()
@@ -253,6 +323,43 @@ void FlipVehicle()
     NATIVE(void, GET_CAR_HEADING, g_veh, &heading);
     NATIVE(void, SET_CAR_HEADING, g_veh, heading);   // resets pitch and roll
     NATIVE(void, SET_CAR_ON_GROUND_PROPERLY, g_veh);
+}
+
+const WeatherEntry kWeathers[] = {
+    { 0, "Extra sunny" }, { 1, "Sunny" }, { 2, "Sunny and windy" }, { 3, "Cloudy" },
+    { 4, "Rain" }, { 5, "Drizzle" }, { 6, "Fog" }, { 7, "Thunderstorm" },
+};
+const int kWeatherCount = sizeof(kWeathers) / sizeof(kWeathers[0]);
+
+void TeleportToWaypoint()
+{
+    if (g_tp.active) return;
+    int blip = NATIVE(int, GET_FIRST_BLIP_INFO_ID, 8);           // 8 = the map waypoint icon
+    if (!blip || !NATIVE(bool, DOES_BLIP_EXIST, blip)) { Features::NotifyPush(T("Set a waypoint on the map first")); return; }
+    float v[4] = {};
+    NATIVE(void, GET_BLIP_COORDS, blip, v);
+    if (v[0] == 0.0f && v[1] == 0.0f) { Log("Teleport: blip %d has no coordinates", blip); Features::NotifyPush(T("Set a waypoint on the map first")); return; }
+    g_tp = PendingTeleport{};
+    g_tp.active = true;
+    g_tp.x = v[0]; g_tp.y = v[1];
+    g_tp.car = g_veh != 0;
+    g_tp.entity = g_tp.car ? g_veh : g_ped;
+    g_tp.since = GetTickCount();
+    Freeze(g_tp.entity, g_tp.car, true);
+    PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, 200.0f);   // high up while the ground loads
+}
+
+void SetTime(int hour, int minute)
+{
+    NATIVE(void, SET_TIME_OF_DAY, hour, minute);
+    g_toggles.frozenHour = hour;                                  // a frozen clock stays at the new time
+    g_toggles.frozenMinute = minute;
+}
+
+void SetWeather(int id)
+{
+    NATIVE(void, FORCE_WEATHER_NOW, id);
+    g_toggles.lockedWeather = id;                                 // a locked weather follows the pick
 }
 
 void SpawnVehicle(const char* model, bool inside)
@@ -297,7 +404,9 @@ void Tick()
             TickPlayer();
             TickVehicle();
             TickSpawn();
+            TickTeleport();
         }
+        TickWorld(live);
 
         unsigned hp = 0, ar = 0, w = 0;
         NATIVE(void, GET_CHAR_HEALTH, g_ped, &hp);

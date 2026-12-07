@@ -27,6 +27,9 @@ std::vector<Entry>& Table()
     B("godMode", g.godMode); B("neverWanted", g.neverWanted); B("infiniteAmmo", g.infiniteAmmo); I("wantedLevel", g.wantedLevel);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside);
+    // World
+    B("freezeTime", g.freezeTime); I("frozenHour", g.frozenHour); I("frozenMinute", g.frozenMinute);
+    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather);
     // Interface
     I("menuKey", g.menuKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
     B("animations", g.animations); B("blur", g.blur); I("language", g.language);

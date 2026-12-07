@@ -441,6 +441,45 @@ static void AccentPicker()
     ImGui::TextDisabled("%s", T(PresetAt(g_toggles.accent).name));
 }
 
+// ---------------------------------------------------------------------------
+// World
+// ---------------------------------------------------------------------------
+static void TabWorld()
+{
+    SectionTitle(T("Teleport"));
+    if (UI::Button(T("Teleport to waypoint"), ImVec2(-1, 0), UI::Primary)) Features::Queue(Game::TeleportToWaypoint);
+    UI::Hint(T("Mark a spot on the map in the pause menu first. If you're driving, your vehicle comes with you."));
+
+    SectionTitle(T("Time"));
+    ImGui::Text(T("Time %02d:%02d"), g_live.hour, g_live.minute);
+    int hour = g_live.hour;
+    ImGui::SetNextItemWidth(-1);
+    if (UI::SliderInt("##hour", &hour, 0, 23, "%02d:00")) Features::Queue([hour] { Game::SetTime(hour, 0); });
+    UI::Register(T("Time"));
+    static const struct { const char* name; int hour; } kTimes[] = { { "Morning", 8 }, { "Noon", 12 }, { "Evening", 19 }, { "Midnight", 0 } };
+    float sp = ImGui::GetStyle().ItemSpacing.x;
+    float qw = (ImGui::GetContentRegionAvail().x - sp * 3) / 4;
+    for (int i = 0; i < 4; ++i) {
+        if (i) ImGui::SameLine();
+        int h = kTimes[i].hour;
+        if (UI::Button(T(kTimes[i].name), ImVec2(i == 3 ? -1 : qw, 0))) Features::Queue([h] { Game::SetTime(h, 0); });
+    }
+    Toggle(T("Freeze time"), &g_toggles.freezeTime, T("The clock stops at the time it shows now. Picking a new time moves it there."));
+
+    SectionTitle(T("Weather"));
+    for (int i = 0; i < Game::kWeatherCount; ++i) {
+        if (i % 2) ImGui::SameLine();
+        const Game::WeatherEntry& w = Game::kWeathers[i];
+        bool current = g_live.weather == w.id;
+        if (UI::Button(T(w.name), ImVec2(i % 2 ? -1 : HalfWidth(), 0), current ? UI::Primary : UI::Secondary)) {
+            int id = w.id;
+            Features::Queue([id] { Game::SetWeather(id); });
+            Notify(T("Weather: %s"), T(w.name));
+        }
+    }
+    Toggle(T("Lock weather"), &g_toggles.lockWeather, T("The weather you pick stays until you turn this off."));
+}
+
 static void TabSettings()
 {
     if (!UI::BeginChild("##setscroll")) { UI::EndChild(); return; }
@@ -517,6 +556,7 @@ struct Page { const char* name; Icons::Id icon; void (*draw)(); bool needsGame; 
 static const Page kPages[] = {
     { "Player",   Icons::Player,   TabPlayer,   true },
     { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
+    { "World",    Icons::World,    TabWorld,    true },
     { "Settings", Icons::Settings, TabSettings, false },
 };
 static const int kPageCount = IM_ARRAYSIZE(kPages);

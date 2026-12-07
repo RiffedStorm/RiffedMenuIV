@@ -24,5 +24,13 @@ void SetWanted(int stars);
 void RepairVehicle();
 void FlipVehicle();
 void SpawnVehicle(const char* model, bool inside);   // waits for the model over the next frames
+void TeleportToWaypoint();                // waits for the area to load over the next frames
+void SetTime(int hour, int minute);
+void SetWeather(int id);
+
+// Weathers the menu offers (the game's ids 0-7; 8 and 9 repeat 0 and 2).
+struct WeatherEntry { int id; const char* name; };
+extern const WeatherEntry kWeathers[];
+extern const int kWeatherCount;
 
 }

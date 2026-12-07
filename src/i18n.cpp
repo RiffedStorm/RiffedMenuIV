@@ -10,7 +10,7 @@ namespace {
 struct Pair { const char* en; const char* pl; };
 const Pair kPolish[] = {
     // Pages, categories, accent colours
-    { "Player", "Gracz" }, { "Vehicle", "Pojazd" }, { "Settings", "Ustawienia" },
+    { "Player", "Gracz" }, { "Vehicle", "Pojazd" }, { "World", "Świat" }, { "Settings", "Ustawienia" },
     { "Sports", "Sportowe" }, { "Muscle", "Muscle cars" }, { "Sedans & coupes", "Sedany i coupé" },
     { "SUVs & pickups", "SUV-y i pikapy" }, { "Emergency", "Służby" }, { "Motorcycles", "Motocykle" },
     { "Commercial", "Użytkowe" }, { "Helicopters", "Helikoptery" }, { "Boats", "Łodzie" },
@@ -76,6 +76,26 @@ const Pair kPolish[] = {
     { "That vehicle isn't available in this episode", "Ten pojazd nie jest dostępny w tym epizodzie" },
     { "The vehicle took too long to load - try again", "Pojazd ładował się zbyt długo - spróbuj ponownie" },
     { "The game refused to spawn that vehicle", "Gra nie pozwoliła przywołać tego pojazdu" },
+
+    // World
+    { "Teleport", "Teleportacja" },
+    { "Teleport to waypoint", "Teleportuj do znacznika" },
+    { "Mark a spot on the map in the pause menu first. If you're driving, your vehicle comes with you.",
+      "Najpierw zaznacz punkt na mapie w menu pauzy. Jeśli prowadzisz, pojazd przeniesie się z tobą." },
+    { "Teleported to the waypoint", "Przeniesiono do znacznika" },
+    { "Set a waypoint on the map first", "Najpierw ustaw znacznik na mapie" },
+    { "Time", "Czas" },
+    { "Time %02d:%02d", "Godzina %02d:%02d" },
+    { "Morning", "Rano" }, { "Noon", "Południe" }, { "Evening", "Wieczór" }, { "Midnight", "Północ" },
+    { "Freeze time", "Zatrzymaj czas" },
+    { "The clock stops at the time it shows now. Picking a new time moves it there.",
+      "Zegar staje na obecnej godzinie. Wybranie innej godziny przestawia go." },
+    { "Weather", "Pogoda" },
+    { "Weather: %s", "Pogoda: %s" },
+    { "Extra sunny", "Bezchmurnie" }, { "Sunny", "Słonecznie" }, { "Sunny and windy", "Słonecznie i wietrznie" },
+    { "Cloudy", "Pochmurno" }, { "Rain", "Deszcz" }, { "Drizzle", "Mżawka" }, { "Fog", "Mgła" }, { "Thunderstorm", "Burza" },
+    { "Lock weather", "Zablokuj pogodę" },
+    { "The weather you pick stays until you turn this off.", "Wybrana pogoda zostaje, dopóki tego nie wyłączysz." },
 
     // Settings
     { "Settings files", "Pliki ustawień" },

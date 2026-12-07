@@ -22,6 +22,13 @@ struct Toggles {
     bool spawnInside    = true;
     std::vector<std::string> favorites;   // model names, in the user's order
 
+    // World
+    bool freezeTime     = false;
+    int  frozenHour     = 12;       // the time the clock is held at
+    int  frozenMinute   = 0;
+    bool lockWeather    = false;
+    int  lockedWeather  = 1;        // Game weather id, see Game::kWeathers
+
     // Interface
     int   menuKey    = 0x73;   // VK_F4
     float textScale  = 1.0f;
@@ -44,6 +51,9 @@ struct LiveState {
     float    engHealth  = 0;       // engine, -4000..1000
     unsigned vehModel   = 0;       // model hash
     unsigned ticks      = 0;
+    int      hour       = 0;       // time of day
+    int      minute     = 0;
+    int      weather    = -1;      // current weather id
 };
 
 extern Toggles g_toggles;
