@@ -199,7 +199,7 @@ static void TabPlayer()
         ImGui::TableNextColumn(); Toggle(T("Unlimited sprint"), &g_toggles.neverTired, T("You never get tired from running or swimming."));
         ImGui::TableNextColumn(); Toggle(T("Seatbelt"), &g_toggles.seatbelt, T("You never fly through the windscreen in a crash."));
         ImGui::TableNextColumn(); Toggle(T("Stay on bikes"), &g_toggles.stayOnBike, T("You can't be knocked off a motorbike or bicycle."));
-        ImGui::TableNextColumn(); Toggle(T("Ignored by everyone"), &g_toggles.ignoredByAll, T("Police and people don't react to you, even when you attack them."));
+        ImGui::TableNextColumn(); Toggle(T("Ignored by police"), &g_toggles.ignoredByAll, T("The police ignore you, even when you shoot. People may still run away."));
         ImGui::EndTable();
     }
 
