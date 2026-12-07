@@ -105,7 +105,8 @@ bool g_godPed = true;    // true at start: if god mode is off, clear it once (a 
 
 // Teleport to the map waypoint. The game only loads the ground near the player, so: move there
 // frozen high above the point, ask for the collision, then look for the ground each frame and
-// put the player (or the vehicle they drive) on it. Gives up after 4 s and drops at sea level.
+// put the player (or the vehicle they drive) on it. Over open water it lands on the surface after
+// 1 s; with neither it gives up after 4 s and drops at sea level.
 struct PendingTeleport { bool active = false; float x = 0, y = 0; int entity = 0; bool car = false; DWORD since = 0; int frames = 0; };
 PendingTeleport g_tp;
 
@@ -276,13 +277,21 @@ void TickTeleport()
         NATIVE(void, GET_GROUND_Z_FOR_3D_COORD, g_tp.x, g_tp.y, from, &z);
         if (z != 0.0f) { ground = z; break; }
     }
-    bool timedOut = GetTickCount() - g_tp.since > 4000;
-    if (ground == 0.0f && !timedOut) return;
-    float z = ground != 0.0f ? ground + 1.0f : 1.0f;
+    // Open water has no ground: after a second without any, land on the water surface instead of
+    // waiting for the timeout. Only the written height is trusted (it stays at the marker if the
+    // native doesn't exist or finds no water).
+    DWORD waited = GetTickCount() - g_tp.since;
+    float water = -1000.0f;
+    if (ground == 0.0f && waited > 1000) NATIVE(bool, GET_WATER_HEIGHT, g_tp.x, g_tp.y, 200.0f, &water);
+    bool onWater = water > -50.0f && water < 100.0f;
+    bool timedOut = waited > 4000;
+    if (ground == 0.0f && !onWater && !timedOut) return;
+    float z = ground != 0.0f ? ground + 1.0f : onWater ? water + 0.5f : 1.0f;
     PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, z);
     Freeze(g_tp.entity, g_tp.car, false);
     g_tp.active = false;
-    Log("Teleport: waypoint %.1f %.1f -> z %.1f after %d frames%s", g_tp.x, g_tp.y, z, g_tp.frames, timedOut ? " (no ground found)" : "");
+    Log("Teleport: waypoint %.1f %.1f -> z %.1f after %d frames%s", g_tp.x, g_tp.y, z, g_tp.frames,
+        ground != 0.0f ? "" : onWater ? " (on water)" : " (no ground found)");
     Features::NotifyPush(T("Teleported to the waypoint"));
 }
 
