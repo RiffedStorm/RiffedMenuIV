@@ -76,6 +76,9 @@ struct LiveState {
     int      hour       = 0;       // time of day
     int      minute     = 0;
     int      weather    = -1;      // current weather id
+    unsigned pedModel   = 0;       // player model hash
+    struct Component { signed char drawable, drawables, texture, textures; };
+    Component comps[11] = {};      // outfit, see Game::kComponentNames
 };
 
 extern Toggles g_toggles;

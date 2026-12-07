@@ -124,6 +124,11 @@ PendingTeleport g_tp;
 struct PendingSpawn { bool active = false; uint32_t model = 0; bool inside = false; DWORD since = 0; char name[48] = ""; };
 PendingSpawn g_spawn;
 
+// Player model change: wait for the model to load, then swap and give back what the old ped carried.
+struct PendingModel { bool active = false; uint32_t model = 0; DWORD since = 0; char name[48] = ""; };
+PendingModel g_model;
+bool g_outfitDirty = false;   // refresh the outfit in LiveState this tick, not in half a second
+
 bool VehicleExists(int v) { return v && NATIVE(bool, DOES_VEHICLE_EXIST, v); }
 
 void SetVehicleGod(int v, bool on)
@@ -684,6 +689,178 @@ void SpawnVehicle(const char* model, bool inside)
     snprintf(g_spawn.name, sizeof(g_spawn.name), "%s", model);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Outfit
+// ---------------------------------------------------------------------------------------------
+const char* const kComponentNames[] = { "Head", "Top", "Legs", "Accessories", "Hands", "Shoes", "Jacket", "Hair", "Extra", "Teeth", "Face" };
+
+void SetComponent(int comp, int drawable, int texture)
+{
+    if (!g_ped || comp < 0 || comp >= kComponentCount) return;
+    NATIVE(void, SET_CHAR_COMPONENT_VARIATION, g_ped, comp, drawable, texture);
+    g_outfitDirty = true;
+}
+
+void RandomOutfit()  { if (g_ped) { NATIVE(void, SET_CHAR_RANDOM_COMPONENT_VARIATION, g_ped); g_outfitDirty = true; } }
+
+void DefaultOutfit()
+{
+    if (!g_ped) return;
+    unsigned model = 0;
+    NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
+    if (model == Hash("player")) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);   // his saved clothes
+    else NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, g_ped);
+    g_outfitDirty = true;
+}
+
+const char* const kSkinCategories[] = { "Story characters", "Emergency services", "Gangs", "Men", "Women" };
+const int kSkinCategoryCount = sizeof(kSkinCategories) / sizeof(kSkinCategories[0]);
+enum { kStory, kServices, kGangs, kMen, kWomen };
+
+// Model names from common\data\peds.ide (all episodes) and TLAD/TBoGT\common\data\peds.ide.
+const SkinEntry kSkins[] = {
+    { "IG_Niko", "Niko Bellic", kStory, 1 }, { "IG_Niko", "Niko Bellic", kStory, 2 },
+    { "ig_Roman", "Roman Bellic", kStory, -1 }, { "ig_Brucie", "Brucie Kibbutz", kStory, -1 },
+    { "ig_LilJacob", "Little Jacob", kStory, -1 }, { "ig_Packie_Mc", "Packie McReary", kStory, -1 },
+    { "ig_Dwayne", "Dwayne Forge", kStory, -1 }, { "ig_Playboy_X", "Playboy X", kStory, -1 },
+    { "ig_Michelle", "Michelle", kStory, -1 }, { "ig_KateMc", "Kate McReary", kStory, -1 },
+    { "ig_Mallorie", "Mallorie", kStory, -1 }, { "ig_Vlad", "Vlad Glebov", kStory, -1 },
+    { "ig_Dmitri", "Dimitri Rascalov", kStory, -1 }, { "ig_Faustin", "Mikhail Faustin", kStory, -1 },
+    { "ig_Bernie_Crane", "Bernie Crane", kStory, -1 }, { "ig_Francis_Mc", "Francis McReary", kStory, -1 },
+    { "ig_Derrick_Mc", "Derrick McReary", kStory, -1 }, { "IG_Ray_Boccino", "Ray Boccino", kStory, -1 },
+    { "ig_Jimmy", "Jimmy Pegorino", kStory, -1 }, { "ig_Bulgarin", "Ray Bulgarin", kStory, -1 },
+    { "ig_Manny", "Manny Escuela", kStory, -1 }, { "ig_Badman", "Badman", kStory, -1 },
+    { "ig_Gracie", "Gracie Ancelotti", kStory, -1 }, { "ig_Mickey", "Mickey", kStory, -1 },
+    { "ig_Phil_Bell", "Phil Bell", kStory, -1 }, { "ig_JohnnyBiker", "Johnny Klebitz", kStory, 0 },
+    { "ig_Luis", "Luis Lopez", kStory, 0 },
+    { "IG_Billy", "Billy Grey", kStory, 1 }, { "IG_Clay", "Clay Simons", kStory, 1 }, { "IG_Terry", "Terry Thorpe", kStory, 1 },
+    { "IG_Jim_Fitz", "Jim Fitzgerald", kStory, 1 }, { "IG_BrianJ", "Brian Jeremy", kStory, 1 }, { "IG_Malc", "Malc", kStory, 1 },
+    { "IG_AshleyA", "Ashley Butler", kStory, 1 }, { "IG_Evan", "Evan Moss", kStory, 1 },
+    { "IG_Tony", "Gay Tony", kStory, 2 }, { "IG_Yusef", "Yusuf Amir", kStory, 2 }, { "IG_Armando", "Armando Torres", kStory, 2 },
+    { "IG_Henrique", "Henrique Bardas", kStory, 2 }, { "IG_Mori_K", "Mori Kibbutz", kStory, 2 }, { "IG_Rocco", "Rocco Pelosi", kStory, 2 },
+    { "IG_Brucie2", "Brucie Kibbutz", kStory, 2 }, { "IG_Johnny2", "Johnny Klebitz", kStory, 2 }, { "IG_Bulgarin2", "Ray Bulgarin", kStory, 2 },
+    { "IG_Timur", "Timur", kStory, 2 },
+
+    { "M_Y_Cop", "Police officer", kServices, -1 }, { "M_Y_Cop_Traffic", "Traffic cop", kServices, -1 },
+    { "M_M_FatCop_01", "Police sergeant", kServices, -1 }, { "M_Y_STROOPER", "State trooper", kServices, -1 },
+    { "M_Y_Swat", "NOOSE officer", kServices, -1 }, { "M_M_FBI", "FIB agent", kServices, -1 },
+    { "M_Y_Fireman", "Firefighter", kServices, -1 }, { "M_Y_pmedic", "Paramedic", kServices, -1 },
+    { "M_M_securityman", "Security guard", kServices, -1 }, { "M_M_ARMOURED", "Armoured van guard", kServices, -1 },
+    { "M_Y_prison", "Prisoner", kServices, -1 }, { "M_Y_Prisonguard", "Prison guard", kServices, 1 },
+
+    { "M_Y_GRus_Lo_01", "Russian mobster", kGangs, -1 }, { "M_Y_GMaf_Hi_01", "Italian mobster", kGangs, -1 },
+    { "M_Y_GIRI_Lo_01", "Irish mobster", kGangs, -1 }, { "M_Y_GAlb_Lo_01", "Albanian gangster", kGangs, -1 },
+    { "M_Y_GJam_Lo_01", "Jamaican gangster", kGangs, -1 }, { "M_Y_GAfr_Lo_01", "Street gangster", kGangs, -1 },
+    { "M_Y_GLAT_Lo_01", "Spanish Lords member", kGangs, -1 }, { "M_Y_GKor_Lo_01", "Korean mobster", kGangs, -1 },
+    { "M_Y_GTri_Lo_01", "Triad member", kGangs, -1 }, { "M_Y_GBik_Lo_01", "Biker", kGangs, -1 },
+    { "M_Y_GLost_01", "The Lost MC biker", kGangs, 1 }, { "M_Y_GAngels_01", "Angels of Death biker", kGangs, 1 },
+    { "M_Y_E2Russian_01", "Russian bodyguard", kGangs, 2 },
+
+    { "M_Y_business_01", "Businessman", kMen, -1 }, { "M_M_Lawyer_01", "Lawyer", kMen, -1 },
+    { "M_Y_construct_01", "Construction worker", kMen, -1 }, { "M_M_Taxidriver", "Taxi driver", kMen, -1 },
+    { "M_M_doctor_01", "Doctor", kMen, -1 }, { "M_M_pilot", "Pilot", kMen, -1 },
+    { "M_M_Postal_01", "Postman", kMen, -1 }, { "M_Y_FF_Burger_R", "Burger Shot worker", kMen, -1 },
+    { "M_Y_FF_Cluck_R", "Cluckin' Bell worker", kMen, -1 }, { "M_Y_bouncer_01", "Bouncer", kMen, -1 },
+    { "M_Y_Gymguy_01", "Gym guy", kMen, -1 }, { "M_Y_runner", "Jogger", kMen, -1 },
+    { "M_Y_Tourist_02", "Tourist", kMen, -1 }, { "M_O_Mobster", "Old mobster", kMen, -1 },
+    { "M_M_Genbum_01", "Homeless man", kMen, -1 }, { "M_M_SaxPlayer_01", "Saxophone player", kMen, -1 },
+
+    { "F_Y_Business_01", "Businesswoman", kWomen, -1 }, { "F_Y_Doctor_01", "Female doctor", kWomen, -1 },
+    { "F_Y_nurse", "Nurse", kWomen, -1 }, { "F_Y_waitress_01", "Waitress", kWomen, -1 },
+    { "F_Y_Gymgal_01", "Gym girl", kWomen, -1 }, { "F_Y_Socialite", "Socialite", kWomen, -1 },
+    { "F_Y_shopper_05", "Shopper", kWomen, -1 }, { "f_Y_Tourist_01", "Female tourist", kWomen, -1 },
+    { "F_Y_hooker_01", "Hooker", kWomen, -1 }, { "F_Y_STRIPPERC01", "Stripper", kWomen, -1 },
+    { "F_Y_GLost_01", "The Lost MC woman", kWomen, 1 }, { "F_Y_HotChick_01", "Club girl", kWomen, 2 },
+};
+const int kSkinCount = sizeof(kSkins) / sizeof(kSkins[0]);
+
+const SkinEntry* SkinByHash(uint32_t hash)
+{
+    for (int i = 0; i < kSkinCount; ++i) if (Hash(kSkins[i].model) == hash) return &kSkins[i];
+    return nullptr;
+}
+
+void ChangeModel(const char* model)
+{
+    if (!model) model = "player";
+    uint32_t hash = Hash(model);
+    if (!NATIVE(bool, IS_MODEL_IN_CDIMAGE, hash)) {
+        Log("Model: %s (0x%08X) is not in this episode's files", model, hash);
+        Features::NotifyPush(T("That character isn't available in this episode"));
+        return;
+    }
+    NATIVE(void, REQUEST_MODEL, hash);
+    g_model.active = true;
+    g_model.model = hash;
+    g_model.since = GetTickCount();
+    snprintf(g_model.name, sizeof(g_model.name), "%s", model);
+}
+
+namespace {
+void TickModel()
+{
+    if (!g_model.active) return;
+    if (!NATIVE(bool, HAS_MODEL_LOADED, g_model.model)) {
+        if (GetTickCount() - g_model.since > 8000) {
+            Log("Model: %s did not load in time", g_model.name);
+            NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_model.model);
+            Features::NotifyPush(T("The character took too long to load - try again"));
+            g_model.active = false;
+        } else {
+            NATIVE(void, REQUEST_MODEL, g_model.model);
+        }
+        return;
+    }
+    if (g_veh) return;            // swapping inside a vehicle is risky: wait until on foot
+    g_model.active = false;
+
+    // The new ped starts with nothing: remember weapons (with ammo), health and armour.
+    int episode = NATIVE(int, GET_CURRENT_EPISODE);
+    struct Held { int id; unsigned ammo; } held[48];
+    int heldN = 0, current = 0;
+    for (int i = 0; i < kWeaponCount && heldN < 48; ++i) {
+        int w = kWeapons[i].id;
+        if (kWeapons[i].episode >= 0 && kWeapons[i].episode != episode) continue;
+        if (!NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, w)) continue;
+        unsigned ammo = 0;
+        NATIVE(void, GET_AMMO_IN_CHAR_WEAPON, g_ped, w, &ammo);
+        held[heldN++] = { w, ammo };
+    }
+    NATIVE(void, GET_CURRENT_CHAR_WEAPON, g_ped, &current);
+    unsigned hp = 0, ar = 0;
+    NATIVE(void, GET_CHAR_HEALTH, g_ped, &hp);
+    NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
+
+    NATIVE(void, CHANGE_PLAYER_MODEL, g_player, g_model.model);
+    NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_model.model);
+    int ped = 0;
+    NATIVE(void, GET_PLAYER_CHAR, g_player, &ped);
+    if (!ped || !NATIVE(bool, DOES_CHAR_EXIST, ped)) { Log("Model: no player ped after the change"); g_ped = 0; return; }
+    g_ped = ped;
+    if (g_model.model == Hash("player")) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);
+    else NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, g_ped);
+    for (int i = 0; i < heldN; ++i) NATIVE(void, GIVE_WEAPON_TO_CHAR, g_ped, held[i].id, std::max(held[i].ammo, 1u), false);
+    if (current > 0) NATIVE(void, SET_CURRENT_CHAR_WEAPON, g_ped, current, true);
+    if (hp > 0) NATIVE(void, SET_CHAR_HEALTH, g_ped, hp);
+    if (ar > 0) NATIVE(void, ADD_ARMOUR_TO_CHAR, g_ped, ar);
+    g_godPed = true;              // god mode state belongs to the old ped: re-apply or clear on this one
+    g_outfitDirty = true;
+    Log("Model: player is now %s (ped %d, %d weapons back)", g_model.name, g_ped, heldN);
+}
+
+void ReadOutfit(LiveState::Component* comps)
+{
+    for (int c = 0; c < kComponentCount; ++c) {
+        int d = NATIVE(int, GET_CHAR_DRAWABLE_VARIATION, g_ped, c);
+        int dn = NATIVE(int, GET_NUMBER_OF_CHAR_DRAWABLE_VARIATIONS, g_ped, c);
+        int t = NATIVE(int, GET_CHAR_TEXTURE_VARIATION, g_ped, c);
+        int tn = NATIVE(int, GET_NUMBER_OF_CHAR_TEXTURE_VARIATIONS, g_ped, c, d);
+        comps[c] = { (signed char)std::clamp(d, 0, 127), (signed char)std::clamp(dn, 0, 127),
+                     (signed char)std::clamp(t, 0, 127), (signed char)std::clamp(tn, 0, 127) };
+    }
+}
+}
+
 void Tick()
 {
     static unsigned ticks = 0;
@@ -714,6 +891,7 @@ void Tick()
             TickNoclip();
             TickGameSpeed();
             TickSpawn();
+            TickModel();
             TickTeleport();
         }
         TickWorld(live);
@@ -735,8 +913,13 @@ void Tick()
         static int episode = 0;
         static unsigned long long owned = 0;
         static DWORD lastWeapons = 0;
+        static unsigned pedModel = 0;
+        static LiveState::Component comps[kComponentCount] = {};
+        if (g_outfitDirty) { g_outfitDirty = false; NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel); ReadOutfit(comps); }
         if (GetTickCount() - lastWeapons > 500) {
             lastWeapons = GetTickCount();
+            NATIVE(void, GET_CHAR_MODEL, g_ped, &pedModel);
+            ReadOutfit(comps);
             episode = NATIVE(int, GET_CURRENT_EPISODE);
             owned = 0;
             for (int i = 0; i < kWeaponCount; ++i)
@@ -745,6 +928,8 @@ void Tick()
         }
         live.episode = episode;
         live.weapons = owned;
+        live.pedModel = pedModel;
+        memcpy(live.comps, comps, sizeof(comps));
         if (g_veh) {
             live.inVehicle = true;
             unsigned body = 0;

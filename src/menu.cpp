@@ -566,6 +566,154 @@ static void TabWeapons()
 }
 
 // ---------------------------------------------------------------------------
+// Outfit
+// ---------------------------------------------------------------------------
+// "<  3 / 7  >": steps through 0..count-1 and wraps. Returns true when *v changed.
+static bool Stepper(const char* id, int* v, int count, float width)
+{
+    ImGui::PushID(id);
+    float bw = ImGui::GetFrameHeight();
+    bool changed = false;
+    ImGui::BeginDisabled(count <= 1);
+    if (UI::Button("<", ImVec2(bw, 0))) { *v = (*v + count - 1) % count; changed = true; }
+    ImGui::SameLine(0, S(4));
+    char text[24];
+    snprintf(text, sizeof(text), "%d / %d", *v + 1, std::max(count, 1));
+    float mid = width - 2 * bw - 2 * S(4);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(mid, ImGui::GetFrameHeight()));
+    ImVec2 ts = ImGui::CalcTextSize(text);
+    ImGui::GetWindowDrawList()->AddText(ImVec2(p.x + (mid - ts.x) * 0.5f, p.y + (ImGui::GetFrameHeight() - ts.y) * 0.5f),
+                                        ImGui::GetColorU32(ImGuiCol_Text), text);
+    ImGui::SameLine(0, S(4));
+    if (UI::Button(">", ImVec2(bw, 0))) { *v = (*v + 1) % count; changed = true; }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    return changed;
+}
+
+// Story characters keep their names in every language.
+static const char* SkinName(const Game::SkinEntry& s) { return s.cat == 0 ? s.name : T(s.name); }
+static const char* PlayerName(int episode) { return episode == 1 ? "Johnny Klebitz" : episode == 2 ? "Luis Lopez" : "Niko Bellic"; }
+
+static void TabOutfit()
+{
+    bool isPlayer = g_live.pedModel == Game::Hash("player");
+    const Game::SkinEntry* skin = Game::SkinByHash(g_live.pedModel);
+
+    SectionTitle(T("Clothes"));
+    int shown = 0;
+    if (ImGui::BeginTable("##outfit", 3, ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("##part", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+        ImGui::TableSetupColumn(T("Style"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn(T("Colour"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        for (int c = 0; c < Game::kComponentCount; ++c) {
+            const LiveState::Component& k = g_live.comps[c];
+            if (k.drawables <= 1 && k.textures <= 1) continue;   // nothing to choose
+            if (shown++ == 0) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(1); ImGui::TextDisabled("%s", T("Style"));
+                ImGui::TableSetColumnIndex(2); ImGui::TextDisabled("%s", T("Colour"));
+            }
+            ImGui::TableNextRow();
+            ImGui::PushID(c);
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(T(Game::kComponentNames[c]));
+            ImGui::TableSetColumnIndex(1);
+            int d = k.drawable;
+            if (Stepper("d", &d, k.drawables, ImGui::GetContentRegionAvail().x))
+                Features::Queue([c, d] { Game::SetComponent(c, d, 0); });   // colours differ per style: start at the first
+            ImGui::TableSetColumnIndex(2);
+            int t = k.texture;
+            if (Stepper("t", &t, k.textures, ImGui::GetContentRegionAvail().x)) {
+                int dd = k.drawable;
+                Features::Queue([c, dd, t] { Game::SetComponent(c, dd, t); });
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (!shown) ImGui::TextDisabled("%s", T("This character has no clothes to change."));
+    if (UI::Button(T("Random outfit"), ImVec2(HalfWidth(), 0))) Features::Queue(Game::RandomOutfit);
+    ImGui::SameLine();
+    if (UI::Button(T("Default outfit"), ImVec2(-1, 0))) Features::Queue(Game::DefaultOutfit);
+    UI::Hint(T("The character's usual clothes - for the main character, the ones last picked in a clothes shop."));
+
+    SectionTitle(T("Character"));
+    {
+        char who[96];
+        const char* name = isPlayer ? PlayerName(g_live.episode) : skin ? SkinName(*skin) : T("Other character");
+        snprintf(who, sizeof(who), T("Playing as: %s"), name);
+        ImGui::TextUnformatted(who);
+    }
+    ImGui::BeginDisabled(isPlayer);
+    char back[96];
+    snprintf(back, sizeof(back), T("Back to %s"), PlayerName(g_live.episode));
+    if (UI::Button(back, ImVec2(-1, 0), UI::Primary)) Features::Queue([] { Game::ChangeModel(nullptr); });
+    ImGui::EndDisabled();
+    if (g_live.inVehicle) ImGui::TextDisabled("%s", T("The change happens once you're out of the vehicle."));
+
+    static char filter[64] = "";
+    static int category = 0;      // 0 All, 1+ category n-1
+    static int selected = -1;
+    ImGui::SetNextItemWidth(HalfWidth());
+    UI::SearchBox("##sfilter", T("Search characters..."), filter, sizeof(filter));
+    ImGui::SameLine();
+    {
+        std::vector<const char*> names{ T("All") };
+        for (int i = 0; i < Game::kSkinCategoryCount; ++i) names.push_back(T(Game::kSkinCategories[i]));
+        ImGui::SetNextItemWidth(-1);
+        UI::Combo("##scat", &category, names.data(), (int)names.size());
+    }
+    std::vector<int> rows;
+    for (int i = 0; i < Game::kSkinCount; ++i) {
+        const Game::SkinEntry& s = Game::kSkins[i];
+        if (s.episode >= 0 && s.episode != g_live.episode) continue;
+        if (category >= 1 && s.cat != category - 1) continue;
+        if (ContainsI(SkinName(s), filter) || ContainsI(s.name, filter) || ContainsI(s.model, filter)) rows.push_back(i);
+    }
+    auto apply = [](int i) {
+        const char* m = Game::kSkins[i].model;
+        Features::Queue([m] { Game::ChangeModel(m); });
+        Notify(T("Playing as: %s"), SkinName(Game::kSkins[i]));
+    };
+    float footer = ImGui::GetFrameHeightWithSpacing();
+    if (UI::BeginChild("##slist", ImVec2(0, std::max(S(160), ImGui::GetContentRegionAvail().y - footer)), ImGuiChildFlags_Borders)) {
+        for (int i : rows) {
+            const Game::SkinEntry& s = Game::kSkins[i];
+            ImGui::PushID(i);
+            const char* cat = T(Game::kSkinCategories[s.cat]);
+            ImGui::PushFont(Theme::Small);
+            float catW = std::min(ImGui::CalcTextSize(cat).x, ImGui::GetContentRegionAvail().x * 0.45f);
+            ImGui::PopFont();
+            char label[96];
+            snprintf(label, sizeof(label), "%s##row", SkinName(s));
+            ImVec2 rowPos = ImGui::GetCursorScreenPos();
+            float rowW = ImGui::GetContentRegionAvail().x;
+            if (UI::Selectable(label, selected == i, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(rowW - catW - S(10), 0))) {
+                selected = i;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) apply(i);
+            }
+            ImGui::PushFont(Theme::Small);
+            UI::TextFit(ImGui::GetWindowDrawList(), ImVec2(rowPos.x + rowW - catW, rowPos.y + (ImGui::GetTextLineHeight() - ImGui::GetFontSize()) * 0.5f + S(1)),
+                        Theme::Col(Theme::P.textDim), cat, nullptr, catW, Theme::Small);
+            ImGui::PopFont();
+            ImGui::PopID();
+        }
+        if (rows.empty()) ImGui::TextDisabled("%s", T("No characters match."));
+    }
+    UI::EndChild();
+    ImGui::BeginDisabled(selected < 0);
+    char btn[96];
+    snprintf(btn, sizeof(btn), T("Play as %s###skinbtn"), selected >= 0 ? SkinName(Game::kSkins[selected]) : "");
+    if (UI::Button(selected >= 0 ? btn : T("Pick a character"), ImVec2(-1, 0), UI::Primary) && selected >= 0) apply(selected);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("%s", T("Weapons, health and armour come with you. Double-clicking a name works too."));
+}
+
+// ---------------------------------------------------------------------------
 // Teleport
 // ---------------------------------------------------------------------------
 static bool ParseFloat(const char* s, float* out) { return *s && sscanf(s, "%f", out) == 1; }
@@ -772,6 +920,7 @@ static const Page kPages[] = {
     { "Player",   Icons::Player,   TabPlayer,   true },
     { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
     { "Weapons",  Icons::Weapons,  TabWeapons,  true },
+    { "Outfit",   Icons::Outfit,   TabOutfit,   true },
     { "Teleport", Icons::Teleport, TabTeleport, true },
     { "World",    Icons::World,    TabWorld,    true },
     { "Settings", Icons::Settings, TabSettings, false },

@@ -44,6 +44,22 @@ void GivePack(int pack);                  // 0 gangster, 1 military
 void RemoveAllWeapons();
 void RefillAmmo();
 
+// Outfit. Clothes are the ped model's components (GTA.PedComponent ids 0-10); each has a
+// number of styles (drawables) and colours (textures) that depends on the model.
+constexpr int kComponentCount = 11;
+extern const char* const kComponentNames[];
+void SetComponent(int comp, int drawable, int texture);
+void RandomOutfit();
+void DefaultOutfit();                     // the model's default clothes; the story character: the clothes he last wore
+// Player models. ChangeModel keeps weapons, health and armour; it waits for the model over the next frames.
+struct SkinEntry { const char* model; const char* name; int cat; int episode; };   // episode as WeaponEntry
+extern const char* const kSkinCategories[];
+extern const int kSkinCategoryCount;
+extern const SkinEntry kSkins[];
+extern const int kSkinCount;
+void ChangeModel(const char* model);      // nullptr: back to the episode's own player (Niko, Johnny, Luis)
+const SkinEntry* SkinByHash(uint32_t hash);
+
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
 const std::vector<CarColour>& CarPalette();
