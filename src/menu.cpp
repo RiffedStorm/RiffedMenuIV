@@ -9,6 +9,7 @@
 #include "log.h"
 #include "scripthook.h"
 #include "theme.h"
+#include "update.h"
 #include "version.h"
 #include "widgets.h"
 #include "imgui.h"
@@ -963,6 +964,18 @@ static void TabSettings()
     Keybind(T("Open menu"), &g_toggles.menuKey);
     Keybind(T("Noclip"), &g_toggles.noclipKey);
 
+    SectionTitle(T("Updates"));
+    UI::Checkbox(T("Tell me when a new version is out"), &g_toggles.updateNotify);
+    UI::BeginSub(g_toggles.updateNotify);
+    UI::Checkbox(T("Check every 30 minutes while playing"), &g_toggles.updatePeriodic);
+    UI::EndSub();
+    if (Update::Available()) {
+        ImGui::TextColored(Theme::P.accent, T("Version %s is available (you have %s)."), Update::Latest().c_str(), RIFFED_VERSION);
+        if (UI::Button(T("Open download page"), ImVec2(-1, 0))) Update::OpenReleasePage();
+    } else {
+        ImGui::TextDisabled(T("RiffedMenu IV %s"), RIFFED_VERSION);
+    }
+
     SectionTitle(T("Reset"));
     if (UI::Button(T("Reset to defaults"), ImVec2(HalfWidth(), 0))) ImGui::OpenPopup("###resetconfirm");
     ImGui::SameLine();
@@ -1323,9 +1336,21 @@ static void DrawCursor()
     dl->AddCircleFilled(ImVec2(m.x + S(3), m.y + S(9)), S(1.6f), ImGui::GetColorU32(P.accent));
 }
 
+// A toast once per new version (in game, so it isn't lost on the loading screen).
+static void UpdateNotice()
+{
+    static std::string shown;
+    if (!g_toggles.updateNotify || !Update::Available() || !g_live.inGame) return;
+    std::string latest = Update::Latest();
+    if (latest == shown) return;
+    shown = latest;
+    Notify(T("RiffedMenu IV %s is available - see Settings"), latest.c_str());
+}
+
 void Menu::Render(void*)
 {
     g_live = Features::Live();
+    UpdateNotice();
     static float openT = 0.0f;
     UI::Ease(openT, g_open ? 1.0f : 0.0f, g_open ? 11.0f : 15.0f);
     if (openT > 0.003f) DrawMenu(openT);

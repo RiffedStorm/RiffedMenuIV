@@ -8,6 +8,7 @@
 #include "log.h"
 #include "menu.h"
 #include "theme.h"
+#include "update.h"
 #include <string>
 #include "imgui.h"
 #include "imgui_impl_dx9.h"
@@ -169,6 +170,7 @@ void Status(unsigned* ticks, bool* inGame)
 void Unload(bool* menuWasOpen)
 {
     *menuWasOpen = Menu::IsOpen();
+    Update::Stop();                        // its thread runs code in this DLL
     if (!g_ready) return;
     Config::GiveHandoff();
     Blur::Release();
@@ -197,5 +199,6 @@ extern "C" __declspec(dllexport) const CoreApi* RiffedCore_Init(const HostApi* h
     // Settings first, before any game tick or frame can run with defaults.
     Config::Init();
     Config::TakeHandoff();                // hot reload: the state the previous core had
+    Update::Start();
     return &kApi;
 }

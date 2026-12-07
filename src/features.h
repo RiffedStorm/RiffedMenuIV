@@ -36,7 +36,9 @@ struct Toggles {
     bool vehicleGod     = false;
     bool autoRepair     = false;
     bool spawnInside    = true;
-    bool keepClean      = false;   // the vehicle you're in never gets dirty
+    bool keepClean      = false;
+    bool updateNotify   = true;     // tell me when a new version is out
+    bool updatePeriodic = true;     // check again every 30 minutes while playing   // the vehicle you're in never gets dirty
     bool keepWeaponsBusted = true; // give the weapons back after an arrest
     bool safeModel      = true;    // back to the main character when a mission or cutscene starts
     bool autoFlip       = false;

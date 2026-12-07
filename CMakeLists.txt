@@ -52,12 +52,12 @@ add_library(core_objs OBJECT
     src/widgets.cpp
     src/icons.cpp
     src/blur.cpp
-    src/locations.cpp)
+    src/locations.cpp src/update.cpp)
 target_link_libraries(core_objs PUBLIC imgui)
 target_compile_options(core_objs PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts ${WARNINGS})
 
 add_library(RiffedMenuIV-core SHARED $<TARGET_OBJECTS:core_objs> src/log.cpp)
-target_link_libraries(RiffedMenuIV-core PRIVATE imgui d3d9 dwmapi gdi32 imm32 shell32)
+target_link_libraries(RiffedMenuIV-core PRIVATE imgui d3d9 dwmapi gdi32 imm32 shell32 winhttp)
 target_compile_options(RiffedMenuIV-core PRIVATE ${WARNINGS})
 target_link_options(RiffedMenuIV-core PRIVATE ${STATIC_LINK})
 set_target_properties(RiffedMenuIV-core PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV-core")
@@ -70,7 +70,7 @@ set_target_properties(RiffedMenuIV PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuI
 
 add_library(RiffedMenuIV-release SHARED ${LOADER_SOURCES} $<TARGET_OBJECTS:core_objs>)
 target_compile_definitions(RiffedMenuIV-release PRIVATE RIFFED_SINGLE_FILE)
-target_link_libraries(RiffedMenuIV-release PRIVATE imgui minhook d3d9 dinput8 dxguid dwmapi gdi32 imm32 shell32)
+target_link_libraries(RiffedMenuIV-release PRIVATE imgui minhook d3d9 dinput8 dxguid dwmapi gdi32 imm32 shell32 winhttp)
 target_compile_options(RiffedMenuIV-release PRIVATE ${WARNINGS})
 target_link_options(RiffedMenuIV-release PRIVATE ${STATIC_LINK})
 set_target_properties(RiffedMenuIV-release PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV" SUFFIX ".asi"
