@@ -125,7 +125,7 @@ struct PendingSpawn { bool active = false; uint32_t model = 0; bool inside = fal
 PendingSpawn g_spawn;
 
 // Player model change: wait for the model to load, then swap and give back what the old ped carried.
-struct PendingModel { bool active = false; uint32_t model = 0; DWORD since = 0; char name[48] = ""; };
+struct PendingModel { bool active = false; bool force = false; uint32_t model = 0; DWORD since = 0; char name[48] = ""; };
 PendingModel g_model;
 bool g_outfitDirty = false;   // refresh the outfit in LiveState this tick, not in half a second
 
@@ -832,12 +832,33 @@ void ChangeModel(const char* model)
     }
     NATIVE(void, REQUEST_MODEL, hash);
     g_model.active = true;
+    g_model.force = false;
     g_model.model = hash;
     g_model.since = GetTickCount();
     snprintf(g_model.name, sizeof(g_model.name), "%s", model);
 }
 
 namespace {
+// Missions and cutscenes expect the main character's model: another one crashes the game when a
+// cutscene starts (seen with a random-character encounter as NOOSE). Swap back before that.
+void TickSafeModel()
+{
+    if (!g_toggles.safeModel || g_model.active) return;
+    static DWORD last = 0;
+    if (GetTickCount() - last < 100) return;
+    last = GetTickCount();
+    unsigned model = 0;
+    NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
+    if (model == Hash("player")) return;
+    bool mission = NATIVE(bool, GET_MISSION_FLAG);
+    bool cutscene = NATIVE(bool, HAS_CUTSCENE_LOADED);
+    if (!mission && !cutscene) return;
+    Log("Model: %s started - back to the main character", mission ? "a mission" : "a cutscene");
+    ChangeModel(nullptr);
+    g_model.force = true;
+    Features::NotifyPush(T("Back to the main character for the mission"));
+}
+
 void TickModel()
 {
     if (!g_model.active) return;
@@ -852,8 +873,9 @@ void TickModel()
         }
         return;
     }
-    if (g_veh) return;            // swapping inside a vehicle is risky: wait until on foot
+    if (g_veh && !g_model.force) return;   // swapping inside a vehicle is risky: wait until on foot (unless a mission needs it)
     g_model.active = false;
+    g_model.force = false;
 
     // The new ped starts with nothing: remember weapons (with ammo), health and armour.
     int episode = NATIVE(int, GET_CURRENT_EPISODE);
@@ -935,6 +957,7 @@ void Tick()
             TickNoclip();
             TickGameSpeed();
             TickSpawn();
+            TickSafeModel();
             TickModel();
             TickTeleport();
         }

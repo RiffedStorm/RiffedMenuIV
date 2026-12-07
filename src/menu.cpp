@@ -684,6 +684,8 @@ static void TabOutfit()
     if (UI::Button(back, ImVec2(-1, 0), UI::Primary)) Features::Queue([] { Game::ChangeModel(nullptr); });
     ImGui::EndDisabled();
     if (g_live.inVehicle) ImGui::TextDisabled("%s", T("The change happens once you're out of the vehicle."));
+    Toggle(T("Main character for missions"), &g_toggles.safeModel,
+           T("Switches back to the main character when a mission or cutscene starts - the game crashes in cutscenes with other characters."));
 
     static char filter[64] = "";
     static int category = 0;      // 0 All, 1+ category n-1
