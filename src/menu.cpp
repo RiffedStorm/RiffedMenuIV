@@ -502,6 +502,7 @@ static void TabSettings()
     ImGui::Text(T("In game: %s"), g_live.inGame ? T("yes") : T("no"));
     ImGui::Text(T("Game ticks: %u"), g_live.ticks);
     ImGui::Text(T("FPS: %.0f"), ImGui::GetIO().Framerate);
+    ImGui::Text(T("Menu build: %s"), __DATE__ " " __TIME__);
     ImGui::TextWrapped(T("Log: %sRiffedMenuIV.log"), GameDir().c_str());
     UI::EndChild();
 }

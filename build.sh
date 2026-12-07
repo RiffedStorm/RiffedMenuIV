@@ -42,14 +42,22 @@ for f in "$LOADER" "$CORE" "$SINGLE"; do [ -f "$f" ] || { err "build produced no
 CORE_DIR="$GAME_DIR/RiffedMenuIV"
 mkdir -p "$CORE_DIR"
 
+# build/deployed/ keeps an unstripped copy of what was last deployed, to tell what changed
+# (strip stamps the current time into the PE header, so stripped files never compare equal).
+DEPLOYED="$BUILD_DIR/deployed"
+mkdir -p "$DEPLOYED"
+changed() { ! cmp -s "$1" "$DEPLOYED/$2"; }   # build output $1 vs last deployed copy named $2
+
 # Strips $1 into $2 via a temp file and a rename, so the game never sees a half-written file.
-# Returns 1 (and leaves $2 alone) when the result is identical to what is already there.
+# Returns 1 (and leaves $2 alone) when that build was already deployed there.
 deploy() {
+    local key; key="$(basename "$2")"
+    [ -f "$2" ] && ! changed "$1" "$key" && return 1
     local tmp="$2.tmp"
     i686-w64-mingw32-objcopy --only-keep-debug "$1" "$BUILD_DIR/$(basename "$1").debug"
     i686-w64-mingw32-strip -o "$tmp" "$1" || { err "strip failed for $1"; exit 1; }
-    if [ -f "$2" ] && cmp -s "$tmp" "$2"; then rm -f "$tmp"; return 1; fi
     mv -f "$tmp" "$2"
+    cp -f "$1" "$DEPLOYED/$key"
 }
 
 # The game itself (not the PlayGTAIV.exe launcher, which lingers for a few seconds after exit).
@@ -65,12 +73,9 @@ if [ "$RELEASE" = 1 ]; then
 elif [ "$running" = 1 ]; then
     if deploy "$CORE" "$CORE_DIR/RiffedMenuIV-core.dll"; then ok "Core updated - the game reloads it within a second."
     else info "Core unchanged - nothing to reload."; fi
-    tmp="$BUILD_DIR/loader.stripped"
-    i686-w64-mingw32-strip -o "$tmp" "$LOADER"
-    if ! cmp -s "$tmp" "$GAME_DIR/RiffedMenuIV.asi"; then
+    if changed "$LOADER" RiffedMenuIV.asi; then
         err "The loader (hooks, input, ScriptHook thread) changed too: restart the game and run ./build.sh again for that part."
     fi
-    rm -f "$tmp"
 else
     deploy "$LOADER" "$GAME_DIR/RiffedMenuIV.asi" || true
     deploy "$CORE" "$CORE_DIR/RiffedMenuIV-core.dll" || true

@@ -135,6 +135,8 @@ const Pair kPolish[] = {
     { "Game ticks: %u", "Klatki skryptu: %u" },
     { "FPS: %.0f", "FPS: %.0f" },
     { "Log: %sRiffedMenuIV.log", "Log: %sRiffedMenuIV.log" },
+    { "Menu build: %s", "Kompilacja menu: %s" },
+    { "Menu updated", "Menu zaktualizowane" },
 };
 
 const std::unordered_map<std::string, const char*>& Table()

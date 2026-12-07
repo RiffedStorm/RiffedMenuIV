@@ -4,6 +4,7 @@
 #include "config.h"
 #include "features.h"
 #include "game.h"
+#include "i18n.h"
 #include "log.h"
 #include "menu.h"
 #include "theme.h"
@@ -168,7 +169,11 @@ void Unload(bool* menuWasOpen)
     Log("Core unloaded (menu was %s)", *menuWasOpen ? "open" : "closed");
 }
 
-void Resume(bool menuOpen) { g_resumeOpen = menuOpen; }
+void Resume(bool menuOpen)
+{
+    g_resumeOpen = menuOpen;
+    Features::NotifyPush(T("Menu updated"));   // hot reload landed
+}
 
 const CoreApi kApi = { kCoreApiVersion, Frame, BeforeReset, AfterReset, Game::Tick, Status, Unload, Resume };
 
