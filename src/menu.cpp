@@ -288,11 +288,13 @@ static void CarColours()
     using namespace Theme;
     if (!g_live.inVehicle) { ImGui::TextDisabled("%s", T("Get in a vehicle to change its colours.")); return; }
     static int slot = 0;
-    const char* slots[] = { T("Primary"), T("Secondary") };
-    UI::Segmented("##colslot", &slot, slots, 2);
+    const char* slots[] = { T("Primary"), T("Secondary"), T("Accent 1"), T("Accent 2") };
+    UI::Segmented("##colslot", &slot, slots, 4);
     UI::Register(T("Colours"));
+    UI::Hint(T("Accents colour extra parts such as the roof, stripes or trim - which ones depends on the vehicle."));
     const auto& pal = Game::CarPalette();
-    int current = slot ? g_live.colour2 : g_live.colour1;
+    const int cur4[4] = { g_live.colour1, g_live.colour2, g_live.colour3, g_live.colour4 };
+    int current = cur4[slot];
     float d = S(24), gap = S(6);
     int perRow = std::max(1, (int)((ImGui::GetContentRegionAvail().x + gap) / (d + gap)));
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -333,14 +335,17 @@ static void TabVehicle()
         ImGui::TableNextColumn(); Toggle(T("Indestructible vehicle"), &g_toggles.vehicleGod, T("The vehicle you're in takes no damage, its tyres can't burst, and any damage is repaired."));
         ImGui::TableNextColumn(); Toggle(T("Auto repair"), &g_toggles.autoRepair, T("Repairs the vehicle you're in as soon as it gets damaged."));
         ImGui::TableNextColumn(); Toggle(T("Auto flip"), &g_toggles.autoFlip, T("Puts the vehicle you're in back on its wheels when it lands on its roof."));
+        ImGui::TableNextColumn(); Toggle(T("Keep clean"), &g_toggles.keepClean, T("The vehicle you're in never gets dirty."));
         ImGui::EndTable();
     }
     ImGui::BeginDisabled(!g_live.inVehicle);
     float vw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
     if (UI::Button(T("Repair"), ImVec2(vw, 0))) { Features::Queue(Game::RepairVehicle); Notify("%s", T("Vehicle repaired")); }
     ImGui::SameLine();
-    if (UI::Button(T("Flip upright"), ImVec2(vw, 0))) Features::Queue(Game::FlipVehicle);
+    if (UI::Button(T("Clean"), ImVec2(vw, 0))) Features::Queue(Game::CleanVehicle);
+    UI::Hint(T("Washes off dirt, like the car wash."));
     ImGui::SameLine();
+    if (UI::Button(T("Flip upright"), ImVec2(-1, 0))) Features::Queue(Game::FlipVehicle);
     if (UI::Button(T("Boost"), ImVec2(-1, 0))) Features::Queue(Game::BoostVehicle);
     UI::Hint(T("A push forward for the vehicle you're in."));
     ImGui::EndDisabled();

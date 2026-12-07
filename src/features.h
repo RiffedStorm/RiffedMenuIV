@@ -30,6 +30,7 @@ struct Toggles {
     bool vehicleGod     = false;
     bool autoRepair     = false;
     bool spawnInside    = true;
+    bool keepClean      = false;   // the vehicle you're in never gets dirty
     bool keepWeaponsBusted = true; // give the weapons back after an arrest
     bool safeModel      = true;    // back to the main character when a mission or cutscene starts
     bool autoFlip       = false;
@@ -76,6 +77,8 @@ struct LiveState {
     unsigned long long weapons = 0; // bit n: the player has weapon id n
     int      colour1    = -1;      // vehicle colours (carcols.dat indices)
     int      colour2    = -1;
+    int      colour3    = -1;      // extra colours (accents: roof, stripes... depends on the model)
+    int      colour4    = -1;
     int      hour       = 0;       // time of day
     int      minute     = 0;
     int      weather    = -1;      // current weather id

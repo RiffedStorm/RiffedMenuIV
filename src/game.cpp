@@ -132,6 +132,18 @@ bool g_outfitDirty = false;   // refresh the outfit in LiveState this tick, not 
 
 bool VehicleExists(int v) { return v && NATIVE(bool, DOES_VEHICLE_EXIST, v); }
 
+// The vehicle the player is using. Re-read after anything that can swap or delete it within a tick
+// (spawning while in a car: the game may delete the old one at once when it's out of room).
+void RefreshVehicle()
+{
+    g_veh = 0;
+    if (g_ped && NATIVE(bool, IS_CHAR_IN_ANY_CAR, g_ped)) {
+        int v = 0;
+        NATIVE(void, GET_CAR_CHAR_IS_USING, g_ped, &v);
+        if (VehicleExists(v)) g_veh = v;
+    }
+}
+
 void SetVehicleGod(int v, bool on)
 {
     if (!VehicleExists(v)) return;
@@ -327,6 +339,16 @@ void TickGameSpeed()
 }
 
 // Auto flip: on its roof and nearly stopped for a second.
+void TickKeepClean()
+{
+    static DWORD last = 0;
+    if (!g_toggles.keepClean || !g_veh || GetTickCount() - last < 1000) return;
+    last = GetTickCount();
+    float dirt = 0;
+    NATIVE(void, GET_VEHICLE_DIRT_LEVEL, g_veh, &dirt);
+    if (dirt > 0.0f) CleanVehicle();
+}
+
 void TickAutoFlip()
 {
     static DWORD since = 0;
@@ -396,8 +418,9 @@ void TickSpawn()
     NATIVE(void, SET_CAR_HEADING, car, heading);
     NATIVE(void, SET_CAR_ON_GROUND_PROPERLY, car);
     if (g_spawn.inside) NATIVE(void, WARP_CHAR_INTO_CAR, g_ped, car);
-    NATIVE(void, MARK_CAR_AS_NO_LONGER_NEEDED, &car);   // the game may clean it up once you leave it
     Log("Spawn: %s -> vehicle %d at %.1f %.1f %.1f", g_spawn.name, car, sx, sy, z);
+    NATIVE(void, MARK_CAR_AS_NO_LONGER_NEEDED, &car);   // the game may clean it up once you leave it
+    RefreshVehicle();
 }
 
 } // namespace
@@ -723,10 +746,19 @@ void BoostVehicle()
 void SetCarColour(int slot, int colour)
 {
     if (!VehicleExists(g_veh)) return;
-    int c1 = 0, c2 = 0;
-    NATIVE(void, GET_CAR_COLOURS, g_veh, &c1, &c2);
-    (slot ? c2 : c1) = colour;
-    NATIVE(void, CHANGE_CAR_COLOUR, g_veh, c1, c2);
+    int c[4] = {};
+    NATIVE(void, GET_CAR_COLOURS, g_veh, &c[0], &c[1]);
+    NATIVE(void, GET_EXTRA_CAR_COLOURS, g_veh, &c[2], &c[3]);
+    c[std::clamp(slot, 0, 3)] = colour;
+    if (slot < 2) NATIVE(void, CHANGE_CAR_COLOUR, g_veh, c[0], c[1]);
+    else NATIVE(void, SET_EXTRA_CAR_COLOURS, g_veh, c[2], c[3]);
+}
+
+void CleanVehicle()
+{
+    if (!VehicleExists(g_veh)) return;
+    NATIVE(void, SET_VEHICLE_DIRT_LEVEL, g_veh, 0.0f);    // what the car wash does
+    NATIVE(void, WASH_VEHICLE_TEXTURES, g_veh, 255);
 }
 
 const std::vector<CarColour>& CarPalette()
@@ -1015,14 +1047,15 @@ void TickKeepWeapons(bool playing)
 {
     static HeldWeapons snap;
     static bool pending = false;
-    static DWORD since = 0, lastSnap = 0;
+    static DWORD since = 0, lastSnap = 0, restoredAt = 0;
     if (!g_toggles.keepWeaponsBusted) { pending = false; return; }
     bool arresting = NATIVE(bool, IS_PLAYER_BEING_ARRESTED);
     int sinceArrest = NATIVE(int, GET_TIME_SINCE_LAST_ARREST);
     bool justArrested = sinceArrest != -1 && sinceArrest < 3000;
     DWORD now = GetTickCount();
 
-    if (!pending && (arresting || justArrested) && snap.n > 0) {
+    bool settled = restoredAt == 0 || now - restoredAt > 10000;   // the arrest timer is still fresh right after
+    if (!pending && settled && (arresting || justArrested) && snap.n > 0) {
         pending = true;
         since = now;
         Log("Busted: keeping %d weapons", snap.n);
@@ -1033,8 +1066,8 @@ void TickKeepWeapons(bool playing)
         if (have == 0) {
             RestoreWeapons(snap);
             pending = false;
+            restoredAt = now;
             Log("Busted: %d weapons given back", snap.n);
-            Features::NotifyPush(T("You kept your weapons"));
         } else if (now - since > 3000 && (sinceArrest == -1 || sinceArrest > 15000)) {
             pending = false;          // broke free: nothing was taken
             Log("Busted: no arrest after all");
@@ -1149,12 +1182,7 @@ void Tick()
     int ped = 0;
     NATIVE(void, GET_PLAYER_CHAR, g_player, &ped);
     g_ped = (ped && NATIVE(bool, DOES_CHAR_EXIST, ped)) ? ped : 0;
-    g_veh = 0;
-    if (g_ped && NATIVE(bool, IS_CHAR_IN_ANY_CAR, g_ped)) {
-        int v = 0;
-        NATIVE(void, GET_CAR_CHAR_IS_USING, g_ped, &v);
-        if (VehicleExists(v)) g_veh = v;
-    }
+    RefreshVehicle();
     if (ticks == 1) Log("Game tick: player index %d, ped %d, vehicle %d", g_player, g_ped, g_veh);
 
     if (g_ped) {
@@ -1166,6 +1194,7 @@ void Tick()
             TickPlayerExtras();
             TickVehicle();
             TickAutoFlip();
+            TickKeepClean();
             TickNoclip();
             TickGameSpeed();
             TickSpawn();
@@ -1214,6 +1243,7 @@ void Tick()
         live.islands = islands;
         memcpy(live.comps, comps, sizeof(comps));
         for (int a = 0; a < 2; ++a) { live.prop[a] = props[a]; live.propCount[a] = propCount[a]; }
+        RefreshVehicle();
         if (g_veh) {
             live.inVehicle = true;
             unsigned body = 0;
@@ -1223,9 +1253,10 @@ void Tick()
             unsigned model = 0;
             NATIVE(void, GET_CAR_MODEL, g_veh, &model);
             live.vehModel = model;
-            int c1 = -1, c2 = -1;
+            int c1 = -1, c2 = -1, c3 = -1, c4 = -1;
             NATIVE(void, GET_CAR_COLOURS, g_veh, &c1, &c2);
-            live.colour1 = c1; live.colour2 = c2;
+            NATIVE(void, GET_EXTRA_CAR_COLOURS, g_veh, &c3, &c4);
+            live.colour1 = c1; live.colour2 = c2; live.colour3 = c3; live.colour4 = c4;
         }
     }
     Features::SetLive(live);

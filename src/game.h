@@ -30,7 +30,8 @@ void TeleportToWaypoint();
 void TeleportTo(float x, float y, float z, bool exactZ, float heading);
 void SetMoney(int amount);
 void BoostVehicle();
-void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary
+void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary, 2-3 extra (accent) colours
+void CleanVehicle();
 
 // Weapons. GTA IV holds one weapon per type: a new one replaces the one of the same type.
 // Episode weapons reuse ids 21-41, so each entry says which game it belongs to.
