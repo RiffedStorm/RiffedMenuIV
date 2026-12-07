@@ -26,14 +26,14 @@ std::vector<Entry>& Table()
     // Player
     B("godMode", g.godMode); B("neverWanted", g.neverWanted); B("infiniteAmmo", g.infiniteAmmo); I("wantedLevel", g.wantedLevel);
     B("infiniteArmour", g.infiniteArmour); B("neverTired", g.neverTired); B("freezeWanted", g.freezeWanted); I("frozenWanted", g.frozenWanted);
-    B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate);
+    B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate); F("noclipSpeed", g.noclipSpeed);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip);
     // World
     B("freezeTime", g.freezeTime); I("frozenHour", g.frozenHour); I("frozenMinute", g.frozenMinute);
-    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather);
+    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); F("gameSpeed", g.gameSpeed); B("aimSlowmo", g.aimSlowmo);
     // Interface
-    I("menuKey", g.menuKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
+    I("menuKey", g.menuKey); I("noclipKey", g.noclipKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
     B("animations", g.animations); B("blur", g.blur); I("language", g.language);
     return t;
 }

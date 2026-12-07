@@ -49,6 +49,17 @@ const Pair kPolish[] = {
     { "Wanted level cleared", "Poziom poszukiwania wyczyszczony" },
     { "Turn off Never wanted to change your wanted level.", "Wyłącz \"Nigdy poszukiwany\", aby zmienić poziom poszukiwania." },
 
+    // Noclip, game speed
+    { "Noclip", "Noclip" },
+    { "Fly through anything: W A S D to move where the camera looks, Space up, Ctrl down, Shift faster. It has its own key in Settings.",
+      "Przelatuj przez wszystko: W A S D w stronę kamery, Spacja w górę, Ctrl w dół, Shift szybciej. Ma własny klawisz w Ustawieniach." },
+    { "Speed %.0f", "Prędkość %.0f" },
+    { "Noclip speed", "Prędkość noclipa" },
+    { "Game speed", "Prędkość gry" },
+    { "Normal", "Normalna" }, { "Slow", "Wolna" }, { "Very slow", "Bardzo wolna" },
+    { "Slow motion while aiming", "Spowolnienie przy celowaniu" },
+    { "Time slows down while you hold the right mouse button on foot.", "Czas zwalnia, gdy pieszo trzymasz prawy przycisk myszy." },
+
     // Player (batch 1)
     { "Infinite armour", "Nieskończona kamizelka" },
     { "Your armour stays full.", "Kamizelka jest zawsze pełna." },

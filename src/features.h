@@ -22,6 +22,8 @@ struct Toggles {
     bool regenHealth    = false;
     bool regenArmour    = false;
     int  regenRate      = 5;        // points per second
+    bool  noclip        = false;    // not saved: always starts off
+    float noclipSpeed   = 15.0f;    // m/s, Shift x4
 
     // Vehicle
     bool vehicleGod     = false;
@@ -36,9 +38,12 @@ struct Toggles {
     int  frozenMinute   = 0;
     bool lockWeather    = false;
     int  lockedWeather  = 1;        // Game weather id, see Game::kWeathers
+    float gameSpeed     = 1.0f;     // SET_TIME_SCALE, 0.1-1
+    bool  aimSlowmo     = false;    // slow motion while holding the right mouse button on foot
 
     // Interface
     int   menuKey    = 0x73;   // VK_F4
+    int   noclipKey  = 0x74;   // VK_F5
     float textScale  = 1.0f;
     float opacity    = 1.0f;
     int   accent     = 0;      // Theme preset: 0 Liberty amber

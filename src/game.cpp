@@ -2,6 +2,7 @@
 #include "features.h"
 #include "i18n.h"
 #include "log.h"
+#include "menu.h"
 #include "scripthook.h"
 #include <windows.h>
 #include <algorithm>
@@ -93,6 +94,10 @@ const VehicleEntry* VehicleByHash(uint32_t hash)
     for (int i = 0; i < kVehicleCount; ++i) if (hashes[i] == hash) return &kVehicles[i];
     return nullptr;
 }
+
+
+void PlaceEntity(int e, bool car, float x, float y, float z);
+void Freeze(int e, bool car, bool on);
 
 namespace {
 
@@ -232,6 +237,87 @@ void TickPlayer()
             }
         }
     }
+}
+
+// Keys only count while the game window is in front and the menu is closed.
+bool GameHasKeys()
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId() && !Menu::IsOpen();
+}
+
+bool Key(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+void SetCollision(int e, bool car, bool on)
+{
+    if (car) NATIVE(void, SET_CAR_COLLISION, e, on);
+    else     NATIVE(void, SET_CHAR_COLLISION, e, on);
+}
+
+// Noclip: the player (or the vehicle they're in) is frozen with collision off, and moved every
+// frame along the camera's direction. The position is kept here, not read back, so it can't drift.
+void TickNoclip()
+{
+    static bool first = true, active = false, car = false;
+    static int ent = 0;
+    static float px, py, pz;
+    static DWORD last = 0;
+    int want = g_toggles.noclip ? (g_veh ? g_veh : g_ped) : 0;
+    if (first) {                                       // a previous core may have left us frozen (hot reload)
+        first = false;
+        if (!want) { Freeze(g_ped, false, false); SetCollision(g_ped, false, true); }
+    }
+    if (g_tp.active) { active = false; return; }       // a teleport owns the position; pick it up afterwards
+    if (active && (want != ent || !(car ? VehicleExists(ent) : NATIVE(bool, DOES_CHAR_EXIST, ent)))) {
+        if (car ? VehicleExists(ent) : NATIVE(bool, DOES_CHAR_EXIST, ent)) { Freeze(ent, car, false); SetCollision(ent, car, true); }
+        active = false;
+    }
+    if (!want) return;
+    if (!active) {
+        ent = want; car = want == g_veh;
+        if (car) NATIVE(void, GET_CAR_COORDINATES, ent, &px, &py, &pz);
+        else     NATIVE(void, GET_CHAR_COORDINATES, ent, &px, &py, &pz);
+        Freeze(ent, car, true);
+        SetCollision(ent, car, false);
+        active = true;
+        last = GetTickCount();
+    }
+    DWORD now = GetTickCount();
+    float dt = std::min(now - last, 100ul) / 1000.0f;
+    last = now;
+
+    float rot[4] = {};
+    int cam = 0;
+    NATIVE(void, GET_GAME_CAM, &cam);
+    if (!cam) NATIVE(void, GET_ROOT_CAM, &cam);
+    if (cam) NATIVE(void, GET_CAM_ROT, cam, rot);
+    else NATIVE(void, GET_CHAR_HEADING, g_ped, &rot[2]);
+    float yaw = rot[2] * 3.14159265f / 180.0f, pitch = rot[0] * 3.14159265f / 180.0f;
+
+    if (GameHasKeys()) {
+        float fwd  = (Key('W') ? 1.0f : 0.0f) - (Key('S') ? 1.0f : 0.0f);
+        float side = (Key('D') ? 1.0f : 0.0f) - (Key('A') ? 1.0f : 0.0f);
+        float up   = (Key(VK_SPACE) ? 1.0f : 0.0f) - (Key(VK_CONTROL) ? 1.0f : 0.0f);
+        float step = std::clamp(g_toggles.noclipSpeed, 1.0f, 100.0f) * (Key(VK_SHIFT) ? 4.0f : 1.0f) * dt;
+        px += (-sinf(yaw) * cosf(pitch) * fwd + cosf(yaw) * side) * step;
+        py += ( cosf(yaw) * cosf(pitch) * fwd + sinf(yaw) * side) * step;
+        pz += (sinf(pitch) * fwd + up) * step;
+    }
+    PlaceEntity(ent, car, px, py, pz);
+    if (car) NATIVE(void, SET_CAR_HEADING, ent, rot[2]);
+    else     NATIVE(void, SET_CHAR_HEADING, ent, rot[2]);
+}
+
+// Game speed, and slow motion while aiming (right mouse button held, on foot).
+void TickGameSpeed()
+{
+    static float applied = -1;
+    float target = std::clamp(g_toggles.gameSpeed, 0.1f, 1.0f);
+    if (g_toggles.aimSlowmo && !g_veh && GameHasKeys() && Key(VK_RBUTTON)) target = std::min(target, 0.3f);
+    if (fabsf(target - applied) < 0.001f) return;
+    NATIVE(void, SET_TIME_SCALE, target);
+    applied = target;
 }
 
 // Auto flip: on its roof and nearly stopped for a second.
@@ -577,6 +663,8 @@ void Tick()
             TickPlayerExtras();
             TickVehicle();
             TickAutoFlip();
+            TickNoclip();
+            TickGameSpeed();
             TickSpawn();
             TickTeleport();
         }

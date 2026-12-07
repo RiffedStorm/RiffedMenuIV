@@ -216,6 +216,12 @@ static void TabPlayer()
     ImGui::SameLine();
     if (UI::Button(T("Full armour"), ImVec2(-1, 0))) { Features::Queue(Game::FullArmour); Notify("%s", T("Armour refilled")); }
 
+    SectionTitle(T("Noclip"));
+    Toggle(T("Noclip"), &g_toggles.noclip, T("Fly through anything: W A S D to move where the camera looks, Space up, Ctrl down, Shift faster. It has its own key in Settings."));
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##ncspeed", &g_toggles.noclipSpeed, 1.0f, 100.0f, T("Speed %.0f"));
+    UI::Register(T("Noclip speed"));
+
     SectionTitle(T("Regeneration"));
     if (ImGui::BeginTable("##regen", 2)) {
         ImGui::TableNextColumn(); Toggle(T("Health regeneration"), &g_toggles.regenHealth, T("Slowly refills your health."));
@@ -629,6 +635,18 @@ static void TabWorld()
         }
     }
     Toggle(T("Lock weather"), &g_toggles.lockWeather, T("The weather you pick stays until you turn this off."));
+
+    SectionTitle(T("Game speed"));
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##gamespeed", &g_toggles.gameSpeed, 0.1f, 1.0f, "%.2fx");
+    UI::Register(T("Game speed"));
+    static const struct { const char* name; float v; } kSpeeds[] = { { "Normal", 1.0f }, { "Slow", 0.5f }, { "Very slow", 0.2f } };
+    float sw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+    for (int i = 0; i < 3; ++i) {
+        if (i) ImGui::SameLine();
+        if (UI::Button(T(kSpeeds[i].name), ImVec2(i == 2 ? -1 : sw, 0))) g_toggles.gameSpeed = kSpeeds[i].v;
+    }
+    Toggle(T("Slow motion while aiming"), &g_toggles.aimSlowmo, T("Time slows down while you hold the right mouse button on foot."));
 }
 
 static void TabSettings()
@@ -653,6 +671,7 @@ static void TabSettings()
 
     SectionTitle(T("Keys"));
     Keybind(T("Open menu"), &g_toggles.menuKey);
+    Keybind(T("Noclip"), &g_toggles.noclipKey);
 
     SectionTitle(T("Reset"));
     if (UI::Button(T("Reset to defaults"), ImVec2(HalfWidth(), 0))) ImGui::OpenPopup("###resetconfirm");

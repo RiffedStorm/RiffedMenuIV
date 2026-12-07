@@ -94,6 +94,16 @@ void PollToggleKey()
         if (!Menu::IsOpen()) Config::AutoSave();
     }
     wasDown = down;
+
+    // Noclip has its own key; it works while the menu is closed.
+    static bool ncWas = true;
+    int nk = g_toggles.noclipKey;
+    bool nc = nk && nk != g_toggles.menuKey && (GetAsyncKeyState(nk) & 0x8000) != 0;
+    if (nc && !ncWas && !Menu::IsOpen() && GetForegroundWindow() == g_hwnd) {
+        g_toggles.noclip = !g_toggles.noclip;
+        Features::NotifyToggle(T("Noclip"), g_toggles.noclip);
+    }
+    ncWas = nc;
 }
 
 void Frame(IDirect3DDevice9* dev, HWND hwnd, bool insideScene)
