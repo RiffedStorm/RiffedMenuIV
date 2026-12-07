@@ -5,6 +5,7 @@
 #include "game.h"
 #include "i18n.h"
 #include "icons.h"
+#include "locations.h"
 #include "log.h"
 #include "scripthook.h"
 #include "theme.h"
@@ -520,14 +521,86 @@ static void AccentPicker()
 }
 
 // ---------------------------------------------------------------------------
+// Teleport
+// ---------------------------------------------------------------------------
+static bool ParseFloat(const char* s, float* out) { return *s && sscanf(s, "%f", out) == 1; }
+
+static void TabTeleport()
+{
+    using namespace Theme;
+    float sp = ImGui::GetStyle().ItemSpacing.x;
+
+    SectionTitle(T("Waypoint"));
+    if (UI::Button(T("Teleport to waypoint"), ImVec2(-1, 0), UI::Primary)) Features::Queue(Game::TeleportToWaypoint);
+    UI::Hint(T("Mark a spot on the map in the pause menu first. If you're driving, your vehicle comes with you."));
+
+    SectionTitle(T("Saved locations"));
+    ImGui::TextDisabled(T("Position: %.1f, %.1f, %.1f"), g_live.x, g_live.y, g_live.z);
+    static char name[48] = "";
+    float saveW = std::max(ImGui::CalcTextSize(T("Save here")).x + S(36), S(120));
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - saveW - sp);
+    bool enter = UI::InputTextWithHint("##locname", T("Location name"), name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (UI::Button(T("Save here"), ImVec2(-1, 0)) || enter) {
+        std::string n = name;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        if (n.empty()) Notify("%s", T("Type a name first"));
+        else { Locations::Add(n, g_live.x, g_live.y, g_live.z, g_live.heading); Notify(T("Saved '%s'"), n.c_str()); name[0] = 0; }
+    }
+    const auto& list = Locations::All();
+    if (list.empty()) ImGui::TextDisabled("%s", T("No saved locations yet."));
+    int remove = -1;
+    float goW = std::max(ImGui::CalcTextSize(T("Go")).x + S(32), S(90));
+    float delW = ImGui::GetFrameHeight();
+    for (int i = 0; i < (int)list.size(); ++i) {
+        const Locations::Location& l = list[i];
+        ImGui::PushID(i);
+        float textW = ImGui::GetContentRegionAvail().x - goW - delW - sp * 2;
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        float h = ImGui::GetFrameHeight();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        UI::TextFit(dl, ImVec2(p.x, p.y + (h - ImGui::GetTextLineHeight()) * 0.5f), Col(P.text), l.name.c_str(), nullptr, textW);
+        ImGui::Dummy(ImVec2(textW, h));
+        ImGui::SameLine();
+        if (UI::Button(T("Go"), ImVec2(goW, 0))) {
+            Locations::Location c = l;
+            Features::Queue([c] { Game::TeleportTo(c.x, c.y, c.z, true, c.heading); });
+        }
+        ImGui::SameLine();
+        if (UI::IconButton("##del", Icons::Close, delW)) remove = i;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Delete"));
+        ImGui::PopID();
+    }
+    if (remove >= 0) { Notify(T("Deleted '%s'"), list[remove].name.c_str()); Locations::Remove(remove); }
+
+    SectionTitle(T("Coordinates"));
+    static char cx[16] = "", cy[16] = "", cz[16] = "";
+    float tw = (ImGui::GetContentRegionAvail().x - sp * 2) / 3;
+    ImGui::SetNextItemWidth(tw); UI::InputTextWithHint("##cx", "X", cx, sizeof(cx), ImGuiInputTextFlags_CharsScientific);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(tw); UI::InputTextWithHint("##cy", "Y", cy, sizeof(cy), ImGuiInputTextFlags_CharsScientific);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1); UI::InputTextWithHint("##cz", "Z", cz, sizeof(cz), ImGuiInputTextFlags_CharsScientific);
+    UI::Hint(T("Leave Z empty to land on the ground."));
+    if (UI::Button(T("Use my position"), ImVec2(HalfWidth(), 0))) {
+        snprintf(cx, sizeof(cx), "%.1f", g_live.x); snprintf(cy, sizeof(cy), "%.1f", g_live.y); snprintf(cz, sizeof(cz), "%.1f", g_live.z);
+    }
+    ImGui::SameLine();
+    if (UI::Button(T("Teleport there"), ImVec2(-1, 0), UI::Primary)) {
+        float x, y, z = 0;
+        if (!ParseFloat(cx, &x) || !ParseFloat(cy, &y)) Notify("%s", T("Type X and Y first"));
+        else {
+            bool exact = ParseFloat(cz, &z);
+            Features::Queue([x, y, z, exact] { Game::TeleportTo(x, y, z, exact, -1); });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // World
 // ---------------------------------------------------------------------------
 static void TabWorld()
 {
-    SectionTitle(T("Teleport"));
-    if (UI::Button(T("Teleport to waypoint"), ImVec2(-1, 0), UI::Primary)) Features::Queue(Game::TeleportToWaypoint);
-    UI::Hint(T("Mark a spot on the map in the pause menu first. If you're driving, your vehicle comes with you."));
-
     SectionTitle(T("Time"));
     ImGui::Text(T("Time %02d:%02d"), g_live.hour, g_live.minute);
     int hour = g_live.hour;
@@ -601,13 +674,14 @@ static void TabSettings()
         ImGui::EndPopup();
     };
     confirm("resetconfirm", T("Reset to defaults"), T("Turn every option back to its default?"),
-            T("Your saved configs, favorites and language stay."), T("Reset"), [] {
+            T("Your saved configs, favorites, locations and language stay."), T("Reset"), [] {
         Config::ResetOptions();
         Notify("%s", T("Settings reset to defaults"));
     });
     confirm("clearconfirm", T("Clear everything"), T("Put RiffedMenu IV back as if it was just installed?"),
-            T("This deletes all your settings, favorites and saved configs. It can't be undone."), T("Clear everything"), [] {
+            T("This deletes all your settings, favorites, saved locations and configs. It can't be undone."), T("Clear everything"), [] {
         Config::FactoryReset();
+        Locations::Clear();
         g_cfgDirty = true;
         g_cfgSelected.clear();
         g_resetLayout = true;
@@ -634,6 +708,7 @@ struct Page { const char* name; Icons::Id icon; void (*draw)(); bool needsGame; 
 static const Page kPages[] = {
     { "Player",   Icons::Player,   TabPlayer,   true },
     { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
+    { "Teleport", Icons::Teleport, TabTeleport, true },
     { "World",    Icons::World,    TabWorld,    true },
     { "Settings", Icons::Settings, TabSettings, false },
 };

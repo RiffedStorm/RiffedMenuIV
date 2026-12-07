@@ -51,7 +51,8 @@ add_library(core_objs OBJECT
     src/theme.cpp
     src/widgets.cpp
     src/icons.cpp
-    src/blur.cpp)
+    src/blur.cpp
+    src/locations.cpp)
 target_link_libraries(core_objs PUBLIC imgui)
 target_compile_options(core_objs PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts ${WARNINGS})
 

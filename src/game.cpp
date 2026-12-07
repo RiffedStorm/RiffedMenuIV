@@ -108,7 +108,12 @@ bool g_godPed = true;    // true at start: if god mode is off, clear it once (a 
 // frozen high above the point, ask for the collision, then look for the ground each frame and
 // put the player (or the vehicle they drive) on it. Over open water it lands on the surface after
 // 1 s; with neither it gives up after 4 s and drops at sea level.
-struct PendingTeleport { bool active = false; float x = 0, y = 0; int entity = 0; bool car = false; DWORD since = 0; int frames = 0; };
+// A teleport with an exact height (saved spot, typed coordinates) waits frozen at that point
+// until the area has loaded, then lets go there.
+struct PendingTeleport {
+    bool active = false; float x = 0, y = 0, z = 0; bool exactZ = false; float heading = -1;
+    int entity = 0; bool car = false; DWORD since = 0; int frames = 0; const char* done = nullptr;
+};
 PendingTeleport g_tp;
 
 struct PendingSpawn { bool active = false; uint32_t model = 0; bool inside = false; DWORD since = 0; char name[48] = ""; };
@@ -337,14 +342,47 @@ void Freeze(int e, bool car, bool on)
     else     NATIVE(void, FREEZE_CHAR_POSITION, e, on);
 }
 
+void FinishTeleport(float z, const char* note)
+{
+    PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, z);
+    if (g_tp.heading >= 0) {
+        if (g_tp.car) NATIVE(void, SET_CAR_HEADING, g_tp.entity, g_tp.heading);
+        else          NATIVE(void, SET_CHAR_HEADING, g_tp.entity, g_tp.heading);
+    }
+    Freeze(g_tp.entity, g_tp.car, false);
+    g_tp.active = false;
+    Log("Teleport: %.1f %.1f -> z %.1f after %d frames%s", g_tp.x, g_tp.y, z, g_tp.frames, note);
+    if (g_tp.done) Features::NotifyPush(T(g_tp.done));
+}
+
+void StartTeleport(float x, float y, float z, bool exactZ, float heading, const char* done)
+{
+    g_tp = PendingTeleport{};
+    g_tp.active = true;
+    g_tp.x = x; g_tp.y = y; g_tp.z = z; g_tp.exactZ = exactZ; g_tp.heading = heading; g_tp.done = done;
+    g_tp.car = g_veh != 0;
+    g_tp.entity = g_tp.car ? g_veh : g_ped;
+    g_tp.since = GetTickCount();
+    Freeze(g_tp.entity, g_tp.car, true);
+    PlaceEntity(g_tp.entity, g_tp.car, x, y, exactZ ? z : 200.0f);   // high up while the ground loads
+}
+
 void TickTeleport()
 {
     if (!g_tp.active) return;
     bool exists = g_tp.car ? VehicleExists(g_tp.entity) : NATIVE(bool, DOES_CHAR_EXIST, g_tp.entity);
     if (!exists) { g_tp.active = false; return; }
     ++g_tp.frames;
-    NATIVE(void, REQUEST_COLLISION_AT_POSN, g_tp.x, g_tp.y, 200.0f);
+    NATIVE(void, REQUEST_COLLISION_AT_POSN, g_tp.x, g_tp.y, g_tp.exactZ ? g_tp.z : 200.0f);
     if (g_tp.frames == 2) NATIVE(void, LOAD_ALL_OBJECTS_NOW);   // stream the area in right away (one short hitch)
+    if (g_tp.exactZ) {
+        float below = 0;
+        NATIVE(void, GET_GROUND_Z_FOR_3D_COORD, g_tp.x, g_tp.y, g_tp.z + 2.0f, &below);
+        bool timedOut = GetTickCount() - g_tp.since > 4000;
+        if (below == 0.0f && !timedOut) return;            // not loaded yet
+        FinishTeleport(g_tp.z, timedOut ? " (area never reported loaded)" : "");
+        return;
+    }
     float ground = 0;
     for (float from : { 1000.0f, 400.0f, 150.0f }) {
         float z = 0;
@@ -361,12 +399,7 @@ void TickTeleport()
     bool timedOut = waited > 4000;
     if (ground == 0.0f && !onWater && !timedOut) return;
     float z = ground != 0.0f ? ground + 1.0f : onWater ? water + 0.5f : 1.0f;
-    PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, z);
-    Freeze(g_tp.entity, g_tp.car, false);
-    g_tp.active = false;
-    Log("Teleport: waypoint %.1f %.1f -> z %.1f after %d frames%s", g_tp.x, g_tp.y, z, g_tp.frames,
-        ground != 0.0f ? "" : onWater ? " (on water)" : " (no ground found)");
-    Features::NotifyPush(T("Teleported to the waypoint"));
+    FinishTeleport(z, ground != 0.0f ? "" : onWater ? " (on water)" : " (no ground found)");
 }
 
 // Time and weather holds. Turning a hold on keeps what the game shows at that moment; on the
@@ -430,14 +463,13 @@ void TeleportToWaypoint()
     if (g_tp.active) return;
     float v[4] = {};
     if (!FindWaypoint(v)) { Features::NotifyPush(T("Set a waypoint on the map first")); return; }
-    g_tp = PendingTeleport{};
-    g_tp.active = true;
-    g_tp.x = v[0]; g_tp.y = v[1];
-    g_tp.car = g_veh != 0;
-    g_tp.entity = g_tp.car ? g_veh : g_ped;
-    g_tp.since = GetTickCount();
-    Freeze(g_tp.entity, g_tp.car, true);
-    PlaceEntity(g_tp.entity, g_tp.car, g_tp.x, g_tp.y, 200.0f);   // high up while the ground loads
+    StartTeleport(v[0], v[1], 0, false, -1, "Teleported to the waypoint");
+}
+
+void TeleportTo(float x, float y, float z, bool exactZ, float heading)
+{
+    if (g_tp.active || !g_ped) return;
+    StartTeleport(x, y, z, exactZ, heading, "Teleported");
 }
 
 void SetTime(int hour, int minute)
@@ -558,6 +590,8 @@ void Tick()
         live.health = (int)hp;
         live.armour = (int)ar;
         live.wanted = (int)w;
+        NATIVE(void, GET_CHAR_COORDINATES, g_ped, &live.x, &live.y, &live.z);
+        NATIVE(void, GET_CHAR_HEADING, g_ped, &live.heading);
         int money = 0;
         NATIVE(void, STORE_SCORE, g_player, &money);
         live.money = money;

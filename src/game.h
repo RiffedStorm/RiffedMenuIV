@@ -26,6 +26,8 @@ void RepairVehicle();
 void FlipVehicle();
 void SpawnVehicle(const char* model, bool inside);   // waits for the model over the next frames
 void TeleportToWaypoint();
+// exactZ: land at z once the area has loaded; otherwise find the ground. heading < 0: keep it.
+void TeleportTo(float x, float y, float z, bool exactZ, float heading);
 void SetMoney(int amount);
 void BoostVehicle();
 void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary

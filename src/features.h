@@ -59,6 +59,8 @@ struct LiveState {
     float    engHealth  = 0;       // engine, -4000..1000
     unsigned vehModel   = 0;       // model hash
     unsigned ticks      = 0;
+    float    x = 0, y = 0, z = 0;  // player position
+    float    heading    = 0;
     int      money      = 0;
     int      colour1    = -1;      // vehicle colours (carcols.dat indices)
     int      colour2    = -1;
