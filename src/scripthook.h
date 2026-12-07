@@ -22,16 +22,22 @@ bool Loaded();                     // the loader registered our script thread
 
 void* Resolve(const char* name);   // native handler by name, nullptr (logged once) if unknown
 
-// Layout of rage::scrNativeCallContext as ScriptHook's NativeContext builds it. The reserved
-// block covers the vector fix-up data some natives write; we keep it zeroed.
+// Layout of rage::scrNativeCallContext as ScriptHook's NativeContext builds it.
+// Natives with a Vector3* out-parameter (GET_BLIP_COORDS...) don't write through the pointer:
+// they record it in vecOut[], write the value into vecTmp[] and count it in dataCount. The
+// caller copies vecTmp -> *vecOut afterwards (ScriptHook's SetVectorResults; Invoke below).
+struct ScrVec4 { float x, y, z, w; };
 struct NativeContext {
     void*    ret;
     uint32_t argCount;
     void*    args;
     uint32_t dataCount;
-    uint32_t reserved[24];
+    float*   vecOut[4];
+    ScrVec4  vecTmp[4];
+    uint32_t reserved[4];
     uint32_t stack[16];
 };
+static_assert(sizeof(NativeContext) == 16 + 16 + 64 + 16 + 64, "NativeContext layout");
 
 extern "C" void sh_call_native(void* fn, NativeContext* ctx);   // keeps ESP intact whatever the native does
 
@@ -55,6 +61,8 @@ template <typename R, typename... A> inline R Invoke(void* fn, A... a)
     ((c.stack[i++] = Arg(a)), ...);
     (void)i;
     sh_call_native(fn, &c);
+    for (uint32_t v = 0; v < c.dataCount && v < 4; ++v)
+        if (c.vecOut[v]) { c.vecOut[v][0] = c.vecTmp[v].x; c.vecOut[v][1] = c.vecTmp[v].y; c.vecOut[v][2] = c.vecTmp[v].z; }
     if constexpr (std::is_same_v<R, void>) return;
     else if constexpr (std::is_same_v<R, bool>) return c.stack[0] != 0;
     else { R r; memcpy(&r, c.stack, sizeof(R)); return r; }

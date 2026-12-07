@@ -325,6 +325,42 @@ void FlipVehicle()
     NATIVE(void, SET_CAR_ON_GROUND_PROPERLY, g_veh);
 }
 
+// The waypoint is the blip with icon 8. DOES_BLIP_EXIST may only know script blips, so a blip
+// counts when it has coordinates. If the direct lookup fails, walk every icon's blips and take
+// one whose sprite is 8; either way the log says what the game returned.
+bool BlipCoords(int blip, float* v)
+{
+    v[0] = v[1] = v[2] = 0;
+    if (!blip) return false;
+    NATIVE(void, GET_BLIP_COORDS, blip, v);
+    return v[0] != 0.0f || v[1] != 0.0f;
+}
+
+bool FindWaypoint(float* v)
+{
+    int blip = NATIVE(int, GET_FIRST_BLIP_INFO_ID, 8);
+    bool exists = blip && NATIVE(bool, DOES_BLIP_EXIST, blip);
+    bool ok = BlipCoords(blip, v);
+    Log("Teleport: GET_FIRST_BLIP_INFO_ID(8) -> %d, exists %d, coords %.1f %.1f %.1f", blip, exists, v[0], v[1], v[2]);
+    if (ok) return true;
+
+    int found = 0;
+    for (int icon = 0; icon < 100 && !found; ++icon) {
+        int b = NATIVE(int, GET_FIRST_BLIP_INFO_ID, icon);
+        for (int n = 0; b && n < 64; ++n, b = NATIVE(int, GET_NEXT_BLIP_INFO_ID, icon)) {
+            float c[4];
+            BlipCoords(b, c);
+            int sprite = NATIVE(int, GET_BLIP_SPRITE, b);
+            int type = NATIVE(int, GET_BLIP_INFO_ID_TYPE, b);
+            int display = NATIVE(int, GET_BLIP_INFO_ID_DISPLAY, b);
+            Log("  blip %d: icon list %d, sprite %d, type %d, display %d, at %.1f %.1f %.1f", b, icon, sprite, type, display, c[0], c[1], c[2]);
+            if (sprite == 8 && (c[0] != 0.0f || c[1] != 0.0f)) { found = b; memcpy(v, c, sizeof(c)); break; }
+        }
+    }
+    Log("Teleport: blip scan %s", found ? "found the waypoint" : "found no waypoint");
+    return found != 0;
+}
+
 const WeatherEntry kWeathers[] = {
     { 0, "Extra sunny" }, { 1, "Sunny" }, { 2, "Sunny and windy" }, { 3, "Cloudy" },
     { 4, "Rain" }, { 5, "Drizzle" }, { 6, "Fog" }, { 7, "Thunderstorm" },
@@ -334,11 +370,8 @@ const int kWeatherCount = sizeof(kWeathers) / sizeof(kWeathers[0]);
 void TeleportToWaypoint()
 {
     if (g_tp.active) return;
-    int blip = NATIVE(int, GET_FIRST_BLIP_INFO_ID, 8);           // 8 = the map waypoint icon
-    if (!blip || !NATIVE(bool, DOES_BLIP_EXIST, blip)) { Features::NotifyPush(T("Set a waypoint on the map first")); return; }
     float v[4] = {};
-    NATIVE(void, GET_BLIP_COORDS, blip, v);
-    if (v[0] == 0.0f && v[1] == 0.0f) { Log("Teleport: blip %d has no coordinates", blip); Features::NotifyPush(T("Set a waypoint on the map first")); return; }
+    if (!FindWaypoint(v)) { Features::NotifyPush(T("Set a waypoint on the map first")); return; }
     g_tp = PendingTeleport{};
     g_tp.active = true;
     g_tp.x = v[0]; g_tp.y = v[1];
