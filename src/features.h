@@ -23,6 +23,12 @@ struct Toggles {
     bool regenHealth    = false;
     bool regenArmour    = false;
     int  regenRate      = 5;        // points per second
+    bool seatbelt       = false;    // never fly through the windscreen
+    bool stayOnBike     = false;    // can't be knocked off a bike
+    bool ignoredByAll   = false;    // police and people ignore the player
+    float trafficDensity = 1.0f;    // 0..1, 1 = the game's own amount
+    float pedDensity     = 1.0f;
+    float parkedDensity  = 1.0f;
     bool  noclip        = false;    // not saved: always starts off
     float noclipSpeed   = 15.0f;    // m/s, Shift x4
 

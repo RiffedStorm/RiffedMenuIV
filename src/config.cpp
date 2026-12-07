@@ -27,11 +27,13 @@ std::vector<Entry>& Table()
     B("godMode", g.godMode); B("neverWanted", g.neverWanted); B("infiniteAmmo", g.infiniteAmmo); I("wantedLevel", g.wantedLevel);
     B("infiniteArmour", g.infiniteArmour); B("neverTired", g.neverTired); B("freezeWanted", g.freezeWanted); I("frozenWanted", g.frozenWanted);
     B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate); F("noclipSpeed", g.noclipSpeed);
+    B("seatbelt", g.seatbelt); B("stayOnBike", g.stayOnBike); B("ignoredByAll", g.ignoredByAll);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);
     // World
     B("freezeTime", g.freezeTime); I("frozenHour", g.frozenHour); I("frozenMinute", g.frozenMinute);
-    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); B("aimSlowmo", g.aimSlowmo); F("aimSpeed", g.aimSpeed);   // gameSpeed isn't saved: the game always starts at normal speed
+    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); B("aimSlowmo", g.aimSlowmo); F("aimSpeed", g.aimSpeed);
+    F("trafficDensity", g.trafficDensity); F("pedDensity", g.pedDensity); F("parkedDensity", g.parkedDensity);   // gameSpeed isn't saved: the game always starts at normal speed
     // Interface
     I("menuKey", g.menuKey); I("noclipKey", g.noclipKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
     B("animations", g.animations); B("blur", g.blur); I("language", g.language);

@@ -197,6 +197,9 @@ static void TabPlayer()
         ImGui::TableNextColumn(); Toggle(T("Never wanted"), &g_toggles.neverWanted, T("The police never chase you: any wanted level is cleared at once."));
         ImGui::TableNextColumn(); Toggle(T("Infinite armour"), &g_toggles.infiniteArmour, T("Your armour stays full."));
         ImGui::TableNextColumn(); Toggle(T("Unlimited sprint"), &g_toggles.neverTired, T("You never get tired from running or swimming."));
+        ImGui::TableNextColumn(); Toggle(T("Seatbelt"), &g_toggles.seatbelt, T("You never fly through the windscreen in a crash."));
+        ImGui::TableNextColumn(); Toggle(T("Stay on bikes"), &g_toggles.stayOnBike, T("You can't be knocked off a motorbike or bicycle."));
+        ImGui::TableNextColumn(); Toggle(T("Ignored by everyone"), &g_toggles.ignoredByAll, T("Police and people don't react to you, even when you attack them."));
         ImGui::EndTable();
     }
 
@@ -897,6 +900,28 @@ static void TabWorld()
     UI::SliderFloat("##aimspeed", &g_toggles.aimSpeed, 0.1f, 1.0f, T("Aiming speed %.2fx"));
     UI::Register(T("Aiming speed"));
     UI::EndSub();
+
+    SectionTitle(T("Traffic & people"));
+    struct DensityRow { const char* label; float* v; };
+    const DensityRow rows[] = { { "Traffic", &g_toggles.trafficDensity }, { "Pedestrians", &g_toggles.pedDensity }, { "Parked cars", &g_toggles.parkedDensity } };
+    float labelW = 0;
+    for (const auto& r : rows) labelW = std::max(labelW, ImGui::CalcTextSize(T(r.label)).x);
+    for (const auto& r : rows) {
+        ImGui::PushID(r.label);
+        float x0 = ImGui::GetCursorPosX();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(T(r.label));
+        ImGui::SameLine(x0 + labelW + S(12));
+        float pct = *r.v * 100.0f;
+        ImGui::SetNextItemWidth(-1);
+        if (UI::SliderFloat("##d", &pct, 0.0f, 100.0f, "%.0f%%")) *r.v = pct / 100.0f;
+        UI::Register(T(r.label));
+        ImGui::PopID();
+    }
+    if (UI::Button(T("Empty streets"), ImVec2(HalfWidth(), 0))) g_toggles.trafficDensity = g_toggles.pedDensity = g_toggles.parkedDensity = 0.0f;
+    UI::Hint(T("No traffic, pedestrians or parked cars. Cars and people already around stay until they leave."));
+    ImGui::SameLine();
+    if (UI::Button(T("Normal amount"), ImVec2(-1, 0))) g_toggles.trafficDensity = g_toggles.pedDensity = g_toggles.parkedDensity = 1.0f;
 
     SectionTitle(T("Islands"));
     if (g_live.islands < 0) {

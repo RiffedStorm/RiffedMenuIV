@@ -186,6 +186,25 @@ void TickPlayerExtras()
         lastTired = GetTickCount();
     }
 
+    // Seatbelt, bikes and being ignored: per ped, so re-applied every second too (model changes,
+    // mission scripts). Only touched while on, or once to switch back off.
+    static int beltApplied = -1, bikeApplied = -1, ignoreApplied = -1;
+    static DWORD lastFlags = 0;
+    bool flagsDue = GetTickCount() - lastFlags > 1000;
+    if (flagsDue) lastFlags = GetTickCount();
+    if (beltApplied != (int)g_toggles.seatbelt || (flagsDue && g_toggles.seatbelt)) {
+        NATIVE(void, SET_CHAR_WILL_FLY_THROUGH_WINDSCREEN, g_ped, !g_toggles.seatbelt);
+        beltApplied = g_toggles.seatbelt;
+    }
+    if (bikeApplied != (int)g_toggles.stayOnBike || (flagsDue && g_toggles.stayOnBike)) {
+        NATIVE(void, SET_CHAR_CAN_BE_KNOCKED_OFF_BIKE, g_ped, !g_toggles.stayOnBike);
+        bikeApplied = g_toggles.stayOnBike;
+    }
+    if (ignoreApplied != (int)g_toggles.ignoredByAll || (flagsDue && g_toggles.ignoredByAll)) {
+        NATIVE(void, SET_PLAYER_INVISIBLE_TO_AI, g_toggles.ignoredByAll);
+        ignoreApplied = g_toggles.ignoredByAll;
+    }
+
     // Freeze wanted: turning it on keeps the current level; on the first tick the saved one.
     if (g_toggles.freezeWanted && !g_toggles.neverWanted) {
         unsigned w = 0;
@@ -519,8 +538,25 @@ void TickTeleport()
 
 // Time and weather holds. Turning a hold on keeps what the game shows at that moment; on the
 // first tick (game start, hot reload) the saved time/weather is used instead.
+// Traffic and people. The multipliers only last a frame, so they're set every tick while any is
+// below 1, and once more at 1 when they go back to normal.
+void TickDensity()
+{
+    static bool active = false;
+    float t = std::clamp(g_toggles.trafficDensity, 0.0f, 1.0f), p = std::clamp(g_toggles.pedDensity, 0.0f, 1.0f),
+          k = std::clamp(g_toggles.parkedDensity, 0.0f, 1.0f);
+    bool on = t < 1.0f || p < 1.0f || k < 1.0f;
+    if (!on && !active) return;
+    NATIVE(void, SET_RANDOM_CAR_DENSITY_MULTIPLIER, t);
+    NATIVE(void, SET_PARKED_CAR_DENSITY_MULTIPLIER, k);
+    NATIVE(void, SET_PED_DENSITY_MULTIPLIER, p);
+    NATIVE(void, SET_SCENARIO_PED_DENSITY_MULTIPLIER, p, p);
+    active = on;
+}
+
 void TickWorld(LiveState& live)
 {
+    TickDensity();
     static bool first = true, wasFrozen = false, wasLocked = false;
     int h = 0, m = 0, w = -1;
     NATIVE(void, GET_TIME_OF_DAY, &h, &m);
