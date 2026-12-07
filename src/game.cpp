@@ -287,11 +287,11 @@ void TickNoclip()
     float dt = std::min(now - last, 100ul) / 1000.0f;
     last = now;
 
-    float rot[4] = {};
+    // GET_CAM_ROT takes three float pointers (pitch, roll, yaw), unlike GET_BLIP_COORDS' Vector3*.
+    float rot[3] = {};
     int cam = 0;
     NATIVE(void, GET_GAME_CAM, &cam);
-    if (!cam) NATIVE(void, GET_ROOT_CAM, &cam);
-    if (cam) NATIVE(void, GET_CAM_ROT, cam, rot);
+    if (cam) NATIVE(void, GET_CAM_ROT, cam, &rot[0], &rot[1], &rot[2]);
     else NATIVE(void, GET_CHAR_HEADING, g_ped, &rot[2]);
     float yaw = rot[2] * 3.14159265f / 180.0f, pitch = rot[0] * 3.14159265f / 180.0f;
 
