@@ -571,6 +571,54 @@ void SetWeather(int id)
     g_toggles.lockedWeather = id;                                 // a locked weather follows the pick
 }
 
+const char* const kWeaponCategories[] = { "Melee", "Handguns", "Shotguns", "SMGs", "Rifles", "Sniper rifles", "Heavy", "Thrown", "Special" };
+
+// Ids from ScriptHookDotNet's GTA.Weapon enum. 19 (flamethrower) and 20 (minigun) exist as ids
+// but not as usable weapons, so they're left out.
+const WeaponEntry kWeapons[] = {
+    { 1, "Baseball bat", kMelee, -1 }, { 3, "Knife", kMelee, -1 }, { 2, "Pool cue", kMelee, 0 }, { 24, "Pool cue", kMelee, 1 },
+    { 7, "Pistol", kHandgun, -1 }, { 9, "Combat pistol", kHandgun, -1 }, { 27, "Automatic 9mm", kHandgun, 1 }, { 29, ".44 pistol", kHandgun, 2 },
+    { 10, "Pump shotgun", kShotgun, -1 }, { 11, "Combat shotgun", kShotgun, -1 }, { 22, "Assault shotgun", kShotgun, 1 },
+    { 26, "Sawn-off shotgun", kShotgun, 1 }, { 31, "Automatic shotgun", kShotgun, 2 }, { 30, "Explosive shotgun", kShotgun, 2 },
+    { 12, "Micro SMG", kSMG, -1 }, { 13, "SMG", kSMG, -1 }, { 32, "Assault SMG", kSMG, 2 }, { 33, "Gold SMG", kSMG, 2 },
+    { 14, "Assault rifle", kRifle, -1 }, { 15, "Carbine rifle", kRifle, -1 }, { 34, "Advanced MG", kRifle, 2 },
+    { 16, "Sniper rifle", kSniper, -1 }, { 17, "Combat sniper", kSniper, -1 }, { 35, "Advanced sniper", kSniper, 2 },
+    { 18, "Rocket launcher", kHeavy, -1 }, { 21, "Grenade launcher", kHeavy, 1 }, { 21, "Grenade launcher", kHeavy, 2 },
+    { 4, "Grenades", kThrown, -1 }, { 5, "Molotov cocktails", kThrown, -1 }, { 28, "Pipe bombs", kThrown, 1 }, { 36, "Sticky bombs", kThrown, 2 },
+    { 41, "Parachute", kSpecial, 2 },
+};
+const int kWeaponCount = sizeof(kWeapons) / sizeof(kWeapons[0]);
+
+void GiveWeapon(int id, bool select)
+{
+    if (!g_ped) return;
+    int ammo = id == 4 || id == 5 || id == 28 || id == 36 ? 25 : id == 41 ? 1 : 9999;   // the game caps it
+    NATIVE(void, GIVE_WEAPON_TO_CHAR, g_ped, id, ammo, false);
+    if (select) NATIVE(void, SET_CURRENT_CHAR_WEAPON, g_ped, id, true);
+}
+
+void GivePack(int pack)
+{
+    static const int gangster[] = { 1, 7, 12, 10, 14, 5 };
+    static const int military[] = { 3, 9, 11, 13, 15, 17, 18, 4 };
+    if (pack == 0) for (int w : gangster) GiveWeapon(w, false);
+    else           for (int w : military) GiveWeapon(w, false);
+}
+
+void RemoveAllWeapons() { if (g_ped) NATIVE(void, REMOVE_ALL_CHAR_WEAPONS, g_ped); }
+
+void RefillAmmo()
+{
+    if (!g_ped) return;
+    for (int i = 0; i < kWeaponCount; ++i) {
+        int w = kWeapons[i].id;
+        if (!NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, w)) continue;
+        unsigned max = 0;
+        NATIVE(bool, GET_MAX_AMMO, g_ped, w, &max);
+        if (max > 0) NATIVE(void, SET_CHAR_AMMO, g_ped, w, max);
+    }
+}
+
 void SetMoney(int amount)
 {
     amount = std::clamp(amount, 0, kMaxMoney);
@@ -683,6 +731,20 @@ void Tick()
         int money = 0;
         NATIVE(void, STORE_SCORE, g_player, &money);
         live.money = money;
+        // Episode and owned weapons: refreshed twice a second, the rest of the time the last values stay.
+        static int episode = 0;
+        static unsigned long long owned = 0;
+        static DWORD lastWeapons = 0;
+        if (GetTickCount() - lastWeapons > 500) {
+            lastWeapons = GetTickCount();
+            episode = NATIVE(int, GET_CURRENT_EPISODE);
+            owned = 0;
+            for (int i = 0; i < kWeaponCount; ++i)
+                if ((kWeapons[i].episode < 0 || kWeapons[i].episode == episode) && NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, kWeapons[i].id))
+                    owned |= 1ull << kWeapons[i].id;
+        }
+        live.episode = episode;
+        live.weapons = owned;
         if (g_veh) {
             live.inVehicle = true;
             unsigned body = 0;

@@ -194,7 +194,6 @@ static void TabPlayer()
     SectionTitle(T("Toggles"));
     if (ImGui::BeginTable("##ptoggles", 2)) {
         ImGui::TableNextColumn(); Toggle(T("God mode"), &g_toggles.godMode, T("Bullet, fire, explosion, collision and melee proof, and health stays full."));
-        ImGui::TableNextColumn(); Toggle(T("Infinite ammo"), &g_toggles.infiniteAmmo, T("Keeps the magazine and the reserve of the weapon in your hands full - no reloading."));
         ImGui::TableNextColumn(); Toggle(T("Never wanted"), &g_toggles.neverWanted, T("The police never chase you: any wanted level is cleared at once."));
         ImGui::TableNextColumn(); Toggle(T("Infinite armour"), &g_toggles.infiniteArmour, T("Your armour stays full."));
         ImGui::TableNextColumn(); Toggle(T("Unlimited sprint"), &g_toggles.neverTired, T("You never get tired from running or swimming."));
@@ -527,6 +526,46 @@ static void AccentPicker()
 }
 
 // ---------------------------------------------------------------------------
+// Weapons
+// ---------------------------------------------------------------------------
+static void TabWeapons()
+{
+    SectionTitle(T("Ammo"));
+    Toggle(T("Infinite ammo"), &g_toggles.infiniteAmmo, T("Keeps the magazine and the reserve of the weapon in your hands full - no reloading."));
+    if (UI::Button(T("Refill ammo"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::RefillAmmo); Notify("%s", T("Ammo refilled")); }
+    ImGui::SameLine();
+    if (UI::Button(T("Remove all weapons"), ImVec2(-1, 0), UI::Danger)) { Features::Queue(Game::RemoveAllWeapons); Notify("%s", T("All weapons removed")); }
+
+    SectionTitle(T("Packs"));
+    if (UI::Button(T("Gangster pack"), ImVec2(HalfWidth(), 0))) { Features::Queue([] { Game::GivePack(0); }); Notify(T("Got %s"), T("Gangster pack")); }
+    UI::Hint(T("Baseball bat, pistol, micro SMG, pump shotgun, assault rifle and molotov cocktails."));
+    ImGui::SameLine();
+    if (UI::Button(T("Military pack"), ImVec2(-1, 0))) { Features::Queue([] { Game::GivePack(1); }); Notify(T("Got %s"), T("Military pack")); }
+    UI::Hint(T("Knife, combat pistol, combat shotgun, SMG, carbine rifle, combat sniper, rocket launcher and grenades."));
+
+    // One section per type; only weapons of the episode being played. Owned ones are highlighted.
+    for (int cat = 0; cat < Game::kWeaponCatCount; ++cat) {
+        int shown = 0;
+        for (int i = 0; i < Game::kWeaponCount; ++i) {
+            const Game::WeaponEntry& w = Game::kWeapons[i];
+            if (w.cat != cat || (w.episode >= 0 && w.episode != g_live.episode)) continue;
+            if (shown == 0) SectionTitle(T(Game::kWeaponCategories[cat]));
+            if (shown % 2) ImGui::SameLine();
+            bool owned = (g_live.weapons >> w.id) & 1;
+            ImGui::PushID(i);
+            if (UI::Button(T(w.name), ImVec2(shown % 2 ? -1 : HalfWidth(), 0), owned ? UI::Primary : UI::Secondary)) {
+                int id = w.id;
+                Features::Queue([id] { Game::GiveWeapon(id, true); });
+                Notify(T("Got %s"), T(w.name));
+            }
+            ImGui::PopID();
+            ++shown;
+        }
+        if (shown && cat == Game::kMelee) UI::Hint(T("You carry one weapon of each type: a new one replaces the one you have of the same type."));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Teleport
 // ---------------------------------------------------------------------------
 static bool ParseFloat(const char* s, float* out) { return *s && sscanf(s, "%f", out) == 1; }
@@ -732,6 +771,7 @@ struct Page { const char* name; Icons::Id icon; void (*draw)(); bool needsGame; 
 static const Page kPages[] = {
     { "Player",   Icons::Player,   TabPlayer,   true },
     { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
+    { "Weapons",  Icons::Weapons,  TabWeapons,  true },
     { "Teleport", Icons::Teleport, TabTeleport, true },
     { "World",    Icons::World,    TabWorld,    true },
     { "Settings", Icons::Settings, TabSettings, false },

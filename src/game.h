@@ -32,6 +32,18 @@ void SetMoney(int amount);
 void BoostVehicle();
 void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary
 
+// Weapons. GTA IV holds one weapon per type: a new one replaces the one of the same type.
+// Episode weapons reuse ids 21-41, so each entry says which game it belongs to.
+enum WeaponCat { kMelee, kHandgun, kShotgun, kSMG, kRifle, kSniper, kHeavy, kThrown, kSpecial, kWeaponCatCount };
+struct WeaponEntry { int id; const char* name; int cat; int episode; };   // episode: -1 any, 0 IV, 1 TLAD, 2 TBoGT
+extern const WeaponEntry kWeapons[];
+extern const int kWeaponCount;
+extern const char* const kWeaponCategories[];
+void GiveWeapon(int id, bool select);
+void GivePack(int pack);                  // 0 gangster, 1 military
+void RemoveAllWeapons();
+void RefillAmmo();
+
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
 const std::vector<CarColour>& CarPalette();

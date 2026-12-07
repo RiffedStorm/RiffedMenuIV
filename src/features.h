@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -68,6 +69,8 @@ struct LiveState {
     float    x = 0, y = 0, z = 0;  // player position
     float    heading    = 0;
     int      money      = 0;
+    int      episode    = 0;       // 0 GTA IV, 1 TLAD, 2 TBoGT
+    unsigned long long weapons = 0; // bit n: the player has weapon id n
     int      colour1    = -1;      // vehicle colours (carcols.dat indices)
     int      colour2    = -1;
     int      hour       = 0;       // time of day
