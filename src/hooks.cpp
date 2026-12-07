@@ -13,6 +13,7 @@
 #include <tlhelp32.h>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <string>
@@ -81,18 +82,182 @@ static bool IsInputMsg(UINT msg)
            msg == WM_KEYUP || msg == WM_SYSKEYUP || msg == WM_CHAR || msg == WM_SYSCHAR || msg == WM_INPUT;
 }
 
+static volatile DWORD g_lastMouseMsgTick = 0, g_lastKeyMsgTick = 0;   // when the window last got real input messages
+static volatile LONG  g_cntKeyMsg = 0, g_cntDIMouseEv = 0, g_cntDIKeyEv = 0;
+
+static void QueueMsg(UINT msg, WPARAM wp, LPARAM lp, bool ctrl, bool shift, bool alt)
+{
+    AcquireSRWLockExclusive(&g_msgLock);
+    if (g_msgs.size() < 512) g_msgs.push_back({ msg, wp, lp, ctrl, shift, alt });
+    ReleaseSRWLockExclusive(&g_msgLock);
+}
+
+// ---------------------------------------------------------------------------
+// DirectInput as menu input
+// ---------------------------------------------------------------------------
+// Under Proton, GTA IV takes the mouse through DirectInput only: the window never gets a
+// mouse message, so ImGui would see no clicks. While the menu is open we turn the DirectInput
+// data we already intercept into the same window messages the replay path understands: a
+// virtual cursor moved by the mouse deltas, buttons, wheel, and keys/characters. Only used
+// while the window isn't getting real messages of that kind, so the two never double up.
+static volatile LONG g_clientW = 1920, g_clientH = 1080;   // render thread keeps these current
+static float g_vx = -1, g_vy = -1;                          // virtual cursor (DirectInput thread only)
+static bool  g_diButtons[3] = {};
+static BYTE  g_diKeys[256] = {};
+static volatile LONG g_diResetPending = 0;                  // set by the render thread when the menu toggles
+
+static bool MouseMsgsLive() { return GetTickCount() - g_lastMouseMsgTick < 1000; }
+static bool KeyMsgsLive()   { return GetTickCount() - g_lastKeyMsgTick < 1000; }
+
+static void DIModifiers(bool& ctrl, bool& shift, bool& alt)
+{
+    ctrl  = (g_diKeys[DIK_LCONTROL] | g_diKeys[DIK_RCONTROL]) & 0x80;
+    shift = (g_diKeys[DIK_LSHIFT] | g_diKeys[DIK_RSHIFT]) & 0x80;
+    alt   = (g_diKeys[DIK_LMENU] | g_diKeys[DIK_RMENU]) & 0x80;
+}
+
+static void DIMouseMove(LONG dx, LONG dy)
+{
+    if (!dx && !dy) return;
+    if (g_vx < 0) { g_vx = g_clientW * 0.5f; g_vy = g_clientH * 0.5f; }
+    g_vx = std::clamp(g_vx + (float)dx, 0.0f, (float)g_clientW - 1);
+    g_vy = std::clamp(g_vy + (float)dy, 0.0f, (float)g_clientH - 1);
+    bool c, s, a; DIModifiers(c, s, a);
+    QueueMsg(WM_MOUSEMOVE, 0, MAKELPARAM((int)g_vx, (int)g_vy), c, s, a);
+    InterlockedIncrement(&g_cntDIMouseEv);
+}
+
+static void DIMouseButton(int b, bool down)
+{
+    if (b < 0 || b > 2 || g_diButtons[b] == down) return;
+    g_diButtons[b] = down;
+    static const UINT dn[3] = { WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN }, up[3] = { WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP };
+    if (g_vx < 0) { g_vx = g_clientW * 0.5f; g_vy = g_clientH * 0.5f; }
+    bool c, s, a; DIModifiers(c, s, a);
+    QueueMsg(down ? dn[b] : up[b], 0, MAKELPARAM((int)g_vx, (int)g_vy), c, s, a);
+    InterlockedIncrement(&g_cntDIMouseEv);
+}
+
+static void DIMouseWheel(LONG dz)
+{
+    if (!dz) return;
+    bool c, s, a; DIModifiers(c, s, a);
+    QueueMsg(WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)(SHORT)dz), 0, c, s, a);
+}
+
+// A DirectInput key (DIK_*, which is a scan code, 0x80+ = E0-extended) changed state.
+static void DIKey(DWORD dik, bool down)
+{
+    dik &= 0xFF;
+    bool was = g_diKeys[dik] & 0x80;
+    g_diKeys[dik] = down ? 0x80 : 0;
+    if (was == down) return;
+    UINT sc = dik & 0x7F;
+    bool ext = dik & 0x80;
+    UINT vk = MapVirtualKeyW(ext ? (0xE000 | sc) : sc, MAPVK_VSC_TO_VK_EX);
+    if (!vk) return;
+    bool c, s, a; DIModifiers(c, s, a);
+    LPARAM lp = 1 | (sc << 16) | (ext ? (1 << 24) : 0) | (down ? 0 : (3u << 30));
+    QueueMsg(down ? WM_KEYDOWN : WM_KEYUP, vk, lp, c, s, a);
+    InterlockedIncrement(&g_cntDIKeyEv);
+    if (!down) return;
+
+    // Characters for text fields, from the keyboard layout (AltGr included, for Polish letters).
+    BYTE state[256] = {};
+    if (s) state[VK_SHIFT] = 0x80;
+    if (c) state[VK_CONTROL] = 0x80;
+    if (g_diKeys[DIK_RMENU] & 0x80) { state[VK_CONTROL] = 0x80; state[VK_MENU] = 0x80; state[VK_RMENU] = 0x80; }
+    if (GetKeyState(VK_CAPITAL) & 1) state[VK_CAPITAL] = 0x01;
+    if (c && !(g_diKeys[DIK_RMENU] & 0x80)) return;            // Ctrl+key is a shortcut, not text
+    WCHAR buf[4];
+    int n = ToUnicodeEx(vk, sc | (ext ? 0xE000 : 0), state, buf, 4, 0, GetKeyboardLayout(0));
+    for (int i = 0; i < n; ++i) if (buf[i] >= 0x20) QueueMsg(WM_CHAR, buf[i], lp, c, s, a);
+}
+
+enum DIKind { kDIUnknown, kDIMouse, kDIKeyboard, kDIOther };
+
+static int DeviceKind(void* dev)
+{
+    static std::map<void*, int> kinds;
+    static SRWLOCK lock = SRWLOCK_INIT;
+    AcquireSRWLockShared(&lock);
+    auto it = kinds.find(dev);
+    int k = it == kinds.end() ? kDIUnknown : it->second;
+    ReleaseSRWLockShared(&lock);
+    if (k != kDIUnknown) return k;
+    DIDEVCAPS caps{};
+    caps.dwSize = sizeof(caps);
+    k = kDIOther;
+    if (SUCCEEDED(((IDirectInputDevice8W*)dev)->GetCapabilities(&caps))) {
+        BYTE t = GET_DIDEVICE_TYPE(caps.dwDevType);
+        if (t == DI8DEVTYPE_MOUSE) k = kDIMouse;
+        else if (t == DI8DEVTYPE_KEYBOARD) k = kDIKeyboard;
+    }
+    AcquireSRWLockExclusive(&lock);
+    kinds[dev] = k;
+    ReleaseSRWLockExclusive(&lock);
+    Log("DirectInput device %p is a %s", dev, k == kDIMouse ? "mouse" : k == kDIKeyboard ? "keyboard" : "game controller/other");
+    return k;
+}
+
+// Polled state (GetDeviceState), called before we blank it for the game.
+static void DIFromState(void* dev, DWORD size, const void* data)
+{
+    if (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)) {
+        if (MouseMsgsLive()) return;
+        auto* m = (const DIMOUSESTATE*)data;
+        DIMouseMove(m->lX, m->lY);
+        DIMouseWheel(m->lZ);
+        for (int b = 0; b < 3; ++b) DIMouseButton(b, m->rgbButtons[b] & 0x80);
+    } else if (size == 256) {
+        if (KeyMsgsLive()) return;
+        auto* k = (const BYTE*)data;
+        for (int i = 0; i < 256; ++i) if ((k[i] & 0x80) != (g_diKeys[i] & 0x80)) DIKey(i, k[i] & 0x80);
+    }
+}
+
+// Buffered events (GetDeviceData). Both DIDEVICEOBJECTDATA layouts start with dwOfs, dwData.
+static void DIFromData(void* dev, DWORD objSize, const DIDEVICEOBJECTDATA* rgdod, DWORD count)
+{
+    if (!rgdod || !count || objSize < 8) return;
+    int kind = DeviceKind(dev);
+    if (kind == kDIMouse && MouseMsgsLive()) return;
+    if (kind == kDIKeyboard && KeyMsgsLive()) return;
+    for (DWORD i = 0; i < count; ++i) {
+        auto* e = (const DIDEVICEOBJECTDATA*)((const BYTE*)rgdod + (size_t)i * objSize);
+        if (kind == kDIMouse) {
+            switch (e->dwOfs) {
+            case DIMOFS_X: DIMouseMove((LONG)e->dwData, 0); break;
+            case DIMOFS_Y: DIMouseMove(0, (LONG)e->dwData); break;
+            case DIMOFS_Z: DIMouseWheel((LONG)e->dwData); break;
+            case DIMOFS_BUTTON0: DIMouseButton(0, e->dwData & 0x80); break;
+            case DIMOFS_BUTTON1: DIMouseButton(1, e->dwData & 0x80); break;
+            case DIMOFS_BUTTON2: DIMouseButton(2, e->dwData & 0x80); break;
+            }
+        } else if (kind == kDIKeyboard) {
+            DIKey(e->dwOfs, e->dwData & 0x80);
+        }
+    }
+}
+
+// Menu just closed or opened: forget held buttons/keys so nothing sticks, recentre the cursor.
+static void DIResetIfAsked()
+{
+    if (!InterlockedExchange(&g_diResetPending, 0)) return;
+    memset(g_diButtons, 0, sizeof(g_diButtons));
+    memset(g_diKeys, 0, sizeof(g_diKeys));
+    g_vx = g_vy = -1;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) InterlockedIncrement(&g_cntMouseMsg);
+    if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) { InterlockedIncrement(&g_cntMouseMsg); g_lastMouseMsgTick = GetTickCount(); }
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_CHAR) { InterlockedIncrement(&g_cntKeyMsg); g_lastKeyMsgTick = GetTickCount(); }
     if (msg == WM_INPUT) InterlockedIncrement(&g_cntRawInput);
     if (g_imguiReady && Captured()) {
-        if (IsInputMsg(msg) && msg != WM_INPUT) {
-            QueuedMsg q{ msg, wp, lp, (GetKeyState(VK_CONTROL) & 0x8000) != 0, (GetKeyState(VK_SHIFT) & 0x8000) != 0,
-                         (GetKeyState(VK_MENU) & 0x8000) != 0 };
-            AcquireSRWLockExclusive(&g_msgLock);
-            if (g_msgs.size() < 512) g_msgs.push_back(q);
-            ReleaseSRWLockExclusive(&g_msgLock);
-        }
+        if (IsInputMsg(msg) && msg != WM_INPUT)
+            QueueMsg(msg, wp, lp, (GetKeyState(VK_CONTROL) & 0x8000) != 0, (GetKeyState(VK_SHIFT) & 0x8000) != 0,
+                     (GetKeyState(VK_MENU) & 0x8000) != 0);
         // Key-ups still reach the game, so it never thinks a key is stuck down.
         if (IsInputMsg(msg) && msg != WM_KEYUP && msg != WM_SYSKEYUP) return 0;
         if (msg == WM_SETCURSOR) { SetCursor(nullptr); return TRUE; }
@@ -185,6 +350,7 @@ static void PollToggleKey()
     bool down = (GetAsyncKeyState(g_toggles.menuKey) & 0x8000) != 0;
     if (down && !wasDown && GetForegroundWindow() == g_hwnd) {
         Menu::Toggle();
+        InterlockedExchange(&g_diResetPending, 1);
         ImGui::GetIO().MouseDrawCursor = false;   // the menu draws its own cursor
         if (Menu::IsOpen()) ClipCursor(nullptr);
         else Config::AutoSave();
@@ -214,7 +380,11 @@ static void DrawFrame(IDirect3DDevice9* dev, bool insideScene, const char* via)
         InterlockedIncrement(&g_cntFrames);
         PollToggleKey();
         RECT rc{};
-        if (GetClientRect(g_hwnd, &rc) && rc.bottom > rc.top && Theme::FontsOutdated((float)(rc.bottom - rc.top))) {
+        if (GetClientRect(g_hwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+            g_clientW = rc.right - rc.left;
+            g_clientH = rc.bottom - rc.top;
+        }
+        if (rc.bottom > rc.top && Theme::FontsOutdated((float)(rc.bottom - rc.top))) {
             ImGui_ImplDX9_InvalidateDeviceObjects();          // NewFrame uploads the rebuilt atlas
             Theme::BuildFonts((float)(rc.bottom - rc.top));
         }
@@ -418,9 +588,9 @@ static DWORD WINAPI Watchdog(LPVOID)
         ReleaseSRWLockShared(&g_slotLock);
         LiveState live = Features::Live();
         if (i < 12 || g_cntFrames == lastFrames)
-            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld rawInput=%ld dinput=%ld",
+            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld keyMsgs=%ld rawInput=%ld dinput=%ld diMouseEv=%ld diKeyEv=%ld",
                 g_cntPresent, g_cntPresentEx, g_cntSwapPresent, g_cntEndScene, g_cntReset, g_cntFrames, live.ticks, live.inGame,
-                g_cntMouseMsg, g_cntRawInput, g_cntDInput);
+                g_cntMouseMsg, g_cntKeyMsg, g_cntRawInput, g_cntDInput, g_cntDIMouseEv, g_cntDIKeyEv);
         lastFrames = g_cntFrames;
     }
     return 0;
@@ -517,6 +687,8 @@ template <int N> struct DIHook {
         HRESULT hr = oState(self, size, data);
         InterlockedIncrement(&g_cntDInput);
         if (SUCCEEDED(hr) && Captured() && data) {
+            DIResetIfAsked();
+            DIFromState(self, size, data);
             if (size == sizeof(DIJOYSTATE) || size == sizeof(DIJOYSTATE2)) NeutralJoystick(self, size, data);
             else memset(data, 0, size);                        // keyboard and mouse: nothing pressed, no movement
         }
@@ -526,7 +698,11 @@ template <int N> struct DIHook {
     {
         HRESULT hr = oData(self, objSize, rgdod, inOut, flags);
         InterlockedIncrement(&g_cntDInput);
-        if (SUCCEEDED(hr) && Captured() && inOut) *inOut = 0;
+        if (SUCCEEDED(hr) && Captured() && inOut) {
+            DIResetIfAsked();
+            if (!(flags & DIGDD_PEEK)) DIFromData(self, objSize, rgdod, *inOut);
+            *inOut = 0;
+        }
         return hr;
     }
 };
