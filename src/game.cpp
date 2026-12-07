@@ -201,7 +201,9 @@ void TickPlayerExtras()
         bikeApplied = g_toggles.stayOnBike;
     }
     if (ignoreApplied != (int)g_toggles.ignoredByAll || (flagsDue && g_toggles.ignoredByAll)) {
-        NATIVE(void, SET_PLAYER_INVISIBLE_TO_AI, g_toggles.ignoredByAll);
+        // SET_PLAYER_INVISIBLE_TO_AI did nothing (multiplayer); the story scripts use these.
+        NATIVE(void, SET_EVERYONE_IGNORE_PLAYER, g_player, g_toggles.ignoredByAll);
+        NATIVE(void, SET_POLICE_IGNORE_PLAYER, g_player, g_toggles.ignoredByAll);
         ignoreApplied = g_toggles.ignoredByAll;
     }
 
