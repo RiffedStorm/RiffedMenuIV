@@ -53,6 +53,10 @@ using GetDeviceData_t  = HRESULT(WINAPI*)(void*, DWORD, LPDIDEVICEOBJECTDATA, LP
 using Present_t        = HRESULT(WINAPI*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 using Reset_t          = HRESULT(WINAPI*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 using EndScene_t       = HRESULT(WINAPI*)(IDirect3DDevice9*);
+using PresentEx_t      = HRESULT(WINAPI*)(IDirect3DDevice9Ex*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+using SwapPresent_t    = HRESULT(WINAPI*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+using CreateDevice_t   = HRESULT(WINAPI*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
+using CreateDeviceEx_t = HRESULT(WINAPI*)(IDirect3D9Ex*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, D3DDISPLAYMODEEX*, IDirect3DDevice9Ex**);
 
 static HWND    g_hwnd = nullptr;
 static WNDPROC g_origWndProc = nullptr;
@@ -60,8 +64,10 @@ static bool    g_imguiReady = false;
 static IDirect3DDevice9* g_device = nullptr;
 static volatile LONG g_cntPresent = 0, g_cntEndScene = 0, g_cntFrames = 0, g_cntReset = 0;
 static volatile LONG g_cntMouseMsg = 0, g_cntRawInput = 0, g_cntDInput = 0;
+static volatile LONG g_cntSwapPresent = 0, g_cntPresentEx = 0;
 static volatile DWORD g_lastPresentTick = 0;
 static bool g_inOverlay = false;
+static int  g_presentDepth = 0;   // Present-type calls can nest (a wrapper's Present calls the real one): draw at the outermost only
 
 struct QueuedMsg { UINT msg; WPARAM wp; LPARAM lp; bool ctrl, shift, alt; };
 static std::deque<QueuedMsg> g_msgs;
@@ -192,6 +198,18 @@ static void DrawFrame(IDirect3DDevice9* dev, bool insideScene, const char* via)
     if (g_inOverlay) return;
     g_inOverlay = true;
     if (!g_imguiReady) { InitImGui(dev); Log("First overlay frame drawn via %s", via); }
+    else if (dev != g_device && !insideScene) {
+        // A device that really presents beats one we only saw ending scenes: move ImGui to it.
+        static int switches = 0;
+        if (switches < 4) {
+            ++switches;
+            Log("Overlay moves to device %p (was %p) via %s", dev, g_device, via);
+            Blur::Release();
+            ImGui_ImplDX9_Shutdown();
+            ImGui_ImplDX9_Init(dev);
+            g_device = dev;
+        }
+    }
     if (dev == g_device && dev->TestCooperativeLevel() == D3D_OK) {
         InterlockedIncrement(&g_cntFrames);
         PollToggleKey();
@@ -222,22 +240,24 @@ static void DrawFrame(IDirect3DDevice9* dev, bool insideScene, const char* via)
 
 // Vtable-slot hooks: we swap entries in the device's function table instead of patching d3d9
 // code, so overlays that inline-patch the same functions (Steam, RTSS) keep working.
-struct VSlot { void** vtable; int index; void* original; void* detour; const char* name; };
+// kind keeps interfaces apart: device, swap chain and IDirect3D9 slots share index numbers.
+enum SlotKind { kDevice, kSwapChain, kD3D };
+struct VSlot { void** vtable; int index; int kind; void* original; void* detour; const char* name; };
 static std::vector<VSlot> g_slots;
 static SRWLOCK g_slotLock = SRWLOCK_INIT;
 
-static void* Orig(void* obj, int index)
+static void* Orig(void* obj, int index, int kind = kDevice)
 {
     void** vt = *reinterpret_cast<void***>(obj);
     AcquireSRWLockShared(&g_slotLock);
     void* o = nullptr;
-    for (auto& s : g_slots) if (s.vtable == vt && s.index == index) { o = s.original; break; }
-    if (!o) for (auto& s : g_slots) if (s.index == index) { o = s.original; break; }   // object switched vtables
+    for (auto& s : g_slots) if (s.vtable == vt && s.index == index && s.kind == kind) { o = s.original; break; }
+    if (!o) for (auto& s : g_slots) if (s.index == index && s.kind == kind) { o = s.original; break; }   // object switched vtables
     ReleaseSRWLockShared(&g_slotLock);
     return o;
 }
 
-static bool SwapSlot(void** vt, int index, void* detour, const char* name)
+static bool SwapSlot(void** vt, int index, void* detour, const char* name, int kind = kDevice)
 {
     AcquireSRWLockExclusive(&g_slotLock);
     bool known = false;
@@ -248,7 +268,7 @@ static bool SwapSlot(void** vt, int index, void* detour, const char* name)
         if (VirtualProtect(&vt[index], sizeof(void*), PAGE_READWRITE, &old)) {
             vt[index] = detour;
             VirtualProtect(&vt[index], sizeof(void*), old, &old);
-            g_slots.push_back({ vt, index, orig, detour, name });
+            g_slots.push_back({ vt, index, kind, orig, detour, name });
             Log("Hooked %s via vtable %p[%d], original %s", name, vt, index, ModuleOf(orig).c_str());
             known = true;
         } else {
@@ -259,28 +279,63 @@ static bool SwapSlot(void** vt, int index, void* detour, const char* name)
     return known;
 }
 
+// Draws the overlay before a Present-type call goes through, once per frame.
+template <typename F> static HRESULT PresentThrough(IDirect3DDevice9* dev, const char* via, F&& call)
+{
+    g_lastPresentTick = GetTickCount();
+    if (g_presentDepth == 0 && dev) DrawFrame(dev, false, via);
+    ++g_presentDepth;
+    HRESULT hr = call();
+    --g_presentDepth;
+    return hr;
+}
+
 static HRESULT WINAPI hkPresent(IDirect3DDevice9* dev, const RECT* s, const RECT* d, HWND w, const RGNDATA* r)
 {
     auto o = (Present_t)Orig(dev, 17);
     InterlockedIncrement(&g_cntPresent);
-    g_lastPresentTick = GetTickCount();
-    DrawFrame(dev, false, "IDirect3DDevice9::Present");
-    return o(dev, s, d, w, r);
+    return PresentThrough(dev, "IDirect3DDevice9::Present", [&] { return o(dev, s, d, w, r); });
+}
+
+static HRESULT WINAPI hkPresentEx(IDirect3DDevice9Ex* dev, const RECT* s, const RECT* d, HWND w, const RGNDATA* r, DWORD f)
+{
+    auto o = (PresentEx_t)Orig(dev, 121);
+    InterlockedIncrement(&g_cntPresentEx);
+    return PresentThrough(dev, "IDirect3DDevice9Ex::PresentEx", [&] { return o(dev, s, d, w, r, f); });
+}
+
+static HRESULT WINAPI hkSwapPresent(IDirect3DSwapChain9* sc, const RECT* s, const RECT* d, HWND w, const RGNDATA* r, DWORD f)
+{
+    auto o = (SwapPresent_t)Orig(sc, 3, kSwapChain);
+    InterlockedIncrement(&g_cntSwapPresent);
+    IDirect3DDevice9* dev = nullptr;
+    if (g_presentDepth == 0) sc->GetDevice(&dev);
+    HRESULT hr = PresentThrough(dev, "IDirect3DSwapChain9::Present", [&] { return o(sc, s, d, w, r, f); });
+    if (dev) dev->Release();
+    return hr;
 }
 
 static HRESULT WINAPI hkEndScene(IDirect3DDevice9* dev)
 {
     auto o = (EndScene_t)Orig(dev, 42);
     InterlockedIncrement(&g_cntEndScene);
-    // Fallback only: no Present has come through our slot for a second.
-    if (!g_inOverlay && GetTickCount() - g_lastPresentTick > 1000) {
+    // Fallback only: no Present has come through our hooks for a second. The game ends many
+    // scenes per frame, so draw at most once every 10 ms.
+    static DWORD lastFallback = 0;
+    DWORD now = GetTickCount();
+    if (!g_inOverlay && g_presentDepth == 0 && now - g_lastPresentTick > 1000 && now - lastFallback >= 10) {
         IDirect3DSurface9 *rt = nullptr, *bb = nullptr;
         dev->GetRenderTarget(0, &rt);
         dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
         bool toBackBuffer = rt && rt == bb;
         if (rt) rt->Release();
         if (bb) bb->Release();
-        if (toBackBuffer) DrawFrame(dev, true, "EndScene fallback");
+        if (toBackBuffer) {
+            lastFallback = now;
+            static bool warned = false;
+            if (!warned) { warned = true; Log("No Present seen - drawing the overlay from EndScene (fallback)"); }
+            DrawFrame(dev, true, "EndScene fallback");
+        }
     }
     return o(dev);
 }
@@ -307,7 +362,39 @@ static bool HookDevice(IDirect3DDevice9* dev, const char* source)
     bool ok = SwapSlot(vt, 17, (void*)hkPresent, "Device::Present");
     ok &= SwapSlot(vt, 16, (void*)hkReset, "Device::Reset");
     ok &= SwapSlot(vt, 42, (void*)hkEndScene, "Device::EndScene");
+    IDirect3DDevice9Ex* ex = nullptr;
+    if (SUCCEEDED(dev->QueryInterface(IID_IDirect3DDevice9Ex, (void**)&ex)) && ex) {
+        SwapSlot(*reinterpret_cast<void***>(ex), 121, (void*)hkPresentEx, "DeviceEx::PresentEx");
+        ex->Release();
+    }
+    IDirect3DSwapChain9* sc = nullptr;
+    if (SUCCEEDED(dev->GetSwapChain(0, &sc)) && sc) {
+        SwapSlot(*reinterpret_cast<void***>(sc), 3, (void*)hkSwapPresent, "SwapChain::Present", kSwapChain);
+        sc->Release();
+    }
     return ok;
+}
+
+// The game's own device can come from a different d3d9 than our throwaway one (FusionFix
+// puts its own d3d9.dll in front and can run the game on a bundled DXVK), so we also catch
+// the real device the moment the game creates it.
+static HRESULT WINAPI hkCreateDevice(IDirect3D9* d3d, UINT a, D3DDEVTYPE t, HWND w, DWORD f, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** out)
+{
+    auto o = (CreateDevice_t)Orig(d3d, 16, kD3D);
+    HRESULT hr = o(d3d, a, t, w, f, pp, out);
+    Log("IDirect3D9::CreateDevice -> 0x%08lX, device %p", hr, out ? (void*)*out : nullptr);
+    if (SUCCEEDED(hr) && out && *out) HookDevice(*out, "game's");
+    return hr;
+}
+
+static HRESULT WINAPI hkCreateDeviceEx(IDirect3D9Ex* d3d, UINT a, D3DDEVTYPE t, HWND w, DWORD f, D3DPRESENT_PARAMETERS* pp,
+                                       D3DDISPLAYMODEEX* mode, IDirect3DDevice9Ex** out)
+{
+    auto o = (CreateDeviceEx_t)Orig(d3d, 20, kD3D);
+    HRESULT hr = o(d3d, a, t, w, f, pp, mode, out);
+    Log("IDirect3D9Ex::CreateDeviceEx -> 0x%08lX, device %p", hr, out ? (void*)*out : nullptr);
+    if (SUCCEEDED(hr) && out && *out) HookDevice(*out, "game's");
+    return hr;
 }
 
 // Logs which render and input paths are live, so "menu doesn't show" or "mouse doesn't
@@ -331,8 +418,9 @@ static DWORD WINAPI Watchdog(LPVOID)
         ReleaseSRWLockShared(&g_slotLock);
         LiveState live = Features::Live();
         if (i < 12 || g_cntFrames == lastFrames)
-            Log("Watchdog: Present=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld rawInput=%ld dinput=%ld",
-                g_cntPresent, g_cntEndScene, g_cntReset, g_cntFrames, live.ticks, live.inGame, g_cntMouseMsg, g_cntRawInput, g_cntDInput);
+            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld rawInput=%ld dinput=%ld",
+                g_cntPresent, g_cntPresentEx, g_cntSwapPresent, g_cntEndScene, g_cntReset, g_cntFrames, live.ticks, live.inGame,
+                g_cntMouseMsg, g_cntRawInput, g_cntDInput);
         lastFrames = g_cntFrames;
     }
     return 0;
@@ -370,9 +458,20 @@ bool Hooks::InstallRenderHooks()
         } else {
             Log("Dummy CreateDevice failed: 0x%08lX", hr);
         }
+        SwapSlot(*reinterpret_cast<void***>(d3d), 16, (void*)hkCreateDevice, "IDirect3D9::CreateDevice", kD3D);
         d3d->Release();
     } else {
         Log("Direct3DCreate9 failed");
+    }
+    using Create9Ex_t = HRESULT(WINAPI*)(UINT, IDirect3D9Ex**);
+    if (auto create9ex = (Create9Ex_t)GetProcAddress(GetModuleHandleA("d3d9.dll"), "Direct3DCreate9Ex")) {
+        IDirect3D9Ex* d3dex = nullptr;
+        if (SUCCEEDED(create9ex(D3D_SDK_VERSION, &d3dex)) && d3dex) {
+            void** vt = *reinterpret_cast<void***>(d3dex);
+            SwapSlot(vt, 16, (void*)hkCreateDevice, "IDirect3D9Ex::CreateDevice", kD3D);
+            SwapSlot(vt, 20, (void*)hkCreateDeviceEx, "IDirect3D9Ex::CreateDeviceEx", kD3D);
+            d3dex->Release();
+        }
     }
     DestroyWindow(wnd);
     UnregisterClassW(wc.lpszClassName, g_module);
