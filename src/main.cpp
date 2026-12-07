@@ -1,10 +1,10 @@
 // RiffedMenu IV - ImGui trainer for GTA IV: The Complete Edition, loaded as an .asi plugin.
 #include <windows.h>
 #include <MinHook.h>
-#include "game.h"
 #include "hooks.h"
+#include "loader.h"
 #include "log.h"
-#include "scripthook.h"
+#include "sh_thread.h"
 #include "version.h"
 
 HMODULE g_module = nullptr;
@@ -14,12 +14,13 @@ static DWORD WINAPI InitThread(LPVOID)
     Log("RiffedMenu IV %s", RIFFED_VERSION);
     if (MH_Initialize() != MH_OK) { Log("MH_Initialize failed - aborting"); return 1; }
 
+    Loader::Init();                       // the core (menu, features) before the first frame can arrive
     bool input  = Hooks::InstallInputHooks();
     bool render = Hooks::InstallRenderHooks();
     Log("Hooks: render=%d input=%d. Press F4 in game.", render, input);
 
-    SH::SetTick(Game::Tick);
-    bool sh = SH::Init();
+    SHThread::SetTick(Loader::Tick);
+    bool sh = SHThread::Init();
     Log("Game features %s", sh ? "ENABLED (ScriptHook)" : "DISABLED (ScriptHook unavailable)");
     return 0;
 }

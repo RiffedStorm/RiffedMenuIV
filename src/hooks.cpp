@@ -1,11 +1,8 @@
 #define DIRECTINPUT_VERSION 0x0800
 #include "hooks.h"
-#include "blur.h"
-#include "config.h"
-#include "features.h"
+#include "core_api.h"
+#include "loader.h"
 #include "log.h"
-#include "menu.h"
-#include "theme.h"
 #include <windows.h>
 #include <d3d9.h>
 #include <dinput.h>
@@ -19,11 +16,6 @@
 #include <set>
 #include <string>
 #include <vector>
-#include "imgui.h"
-#include "imgui_impl_dx9.h"
-#include "imgui_impl_win32.h"
-
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 extern HMODULE g_module;
 
 static bool MHCheck(MH_STATUS s, const char* what)
@@ -48,8 +40,8 @@ static bool Hook(void* target, T detour, T* original, const char* name)
 // ===========================================================================
 // GTA IV renders on its own thread, while window messages arrive on the main thread. ImGui
 // must only be touched from the render thread, so the window procedure just queues the input
-// it swallows (with the modifier keys as they were at that moment) and the render thread
-// feeds the queue to ImGui right before each frame.
+// it swallows (with the modifier keys as they were at that moment) and the core takes the
+// queue (Hooks::TakeInput) right before each frame.
 using GetDeviceState_t = HRESULT(WINAPI*)(void*, DWORD, LPVOID);
 using GetDeviceData_t  = HRESULT(WINAPI*)(void*, DWORD, LPDIDEVICEOBJECTDATA, LPDWORD, DWORD);
 using Present_t        = HRESULT(WINAPI*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
@@ -62,8 +54,6 @@ using CreateDeviceEx_t = HRESULT(WINAPI*)(IDirect3D9Ex*, UINT, D3DDEVTYPE, HWND,
 
 static HWND    g_hwnd = nullptr;
 static WNDPROC g_origWndProc = nullptr;
-static bool    g_imguiReady = false;
-static IDirect3DDevice9* g_device = nullptr;
 static volatile LONG g_cntPresent = 0, g_cntEndScene = 0, g_cntFrames = 0, g_cntReset = 0;
 static volatile LONG g_cntMouseMsg = 0, g_cntRawInput = 0, g_cntDInput = 0;
 static volatile LONG g_cntSwapPresent = 0, g_cntPresentEx = 0;
@@ -71,11 +61,13 @@ static volatile DWORD g_lastPresentTick = 0;
 static bool g_inOverlay = false;
 static int  g_presentDepth = 0;   // Present-type calls can nest (a wrapper's Present calls the real one): draw at the outermost only
 
-struct QueuedMsg { UINT msg; WPARAM wp; LPARAM lp; bool ctrl, shift, alt; };
 static std::deque<QueuedMsg> g_msgs;
 static SRWLOCK g_msgLock = SRWLOCK_INIT;
 
-static bool Captured() { return Menu::IsOpen(); }
+// The menu state as the core last reported it. Kept by the loader, so input stays blocked
+// while a hot reload swaps the core.
+static volatile LONG g_menuOpen = 0;
+static bool Captured() { return g_menuOpen != 0; }
 
 static bool IsInputMsg(UINT msg)
 {
@@ -84,7 +76,7 @@ static bool IsInputMsg(UINT msg)
 }
 
 static volatile DWORD g_lastMouseMsgTick = 0, g_lastKeyMsgTick = 0;   // when the window last got real input messages
-static volatile LONG  g_cntKeyMsg = 0, g_cntDIMouseEv = 0, g_cntDIKeyEv = 0, g_cntPolledClicks = 0, g_cntRawCalls = 0;
+static volatile LONG  g_cntKeyMsg = 0, g_cntDIMouseEv = 0, g_cntDIKeyEv = 0, g_cntRawCalls = 0;
 
 static void QueueMsg(UINT msg, WPARAM wp, LPARAM lp, bool ctrl, bool shift, bool alt)
 {
@@ -101,7 +93,6 @@ static void QueueMsg(UINT msg, WPARAM wp, LPARAM lp, bool ctrl, bool shift, bool
 // data we already intercept into the same window messages the replay path understands: a
 // virtual cursor moved by the mouse deltas, buttons, wheel, and keys/characters. Only used
 // while the window isn't getting real messages of that kind, so the two never double up.
-static volatile LONG g_clientW = 1920, g_clientH = 1080;   // render thread keeps these current
 static BYTE  g_diKeys[256] = {};
 static volatile LONG g_diResetPending = 0;                  // set by the render thread when the menu toggles
 
@@ -222,7 +213,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) { InterlockedIncrement(&g_cntMouseMsg); g_lastMouseMsgTick = GetTickCount(); }
     if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_CHAR) { InterlockedIncrement(&g_cntKeyMsg); g_lastKeyMsgTick = GetTickCount(); }
     if (msg == WM_INPUT) InterlockedIncrement(&g_cntRawInput);
-    if (g_imguiReady && Captured()) {
+    if (Captured()) {
         if (IsInputMsg(msg) && msg != WM_INPUT)
             QueueMsg(msg, wp, lp, (GetKeyState(VK_CONTROL) & 0x8000) != 0, (GetKeyState(VK_SHIFT) & 0x8000) != 0,
                      (GetKeyState(VK_MENU) & 0x8000) != 0);
@@ -231,47 +222,6 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (msg == WM_SETCURSOR) { SetCursor(nullptr); return TRUE; }
     }
     return CallWindowProcW(g_origWndProc, hwnd, msg, wp, lp);
-}
-
-static void FeedQueuedInput()
-{
-    std::deque<QueuedMsg> msgs;
-    AcquireSRWLockExclusive(&g_msgLock);
-    msgs.swap(g_msgs);
-    ReleaseSRWLockExclusive(&g_msgLock);
-    ImGuiIO& io = ImGui::GetIO();
-    for (const QueuedMsg& q : msgs) {
-        ImGui_ImplWin32_WndProcHandler(g_hwnd, q.msg, q.wp, q.lp);
-        // The backend reads modifiers with GetKeyState, which is wrong on this thread.
-        io.AddKeyEvent(ImGuiMod_Ctrl, q.ctrl);
-        io.AddKeyEvent(ImGuiMod_Shift, q.shift);
-        io.AddKeyEvent(ImGuiMod_Alt, q.alt);
-    }
-}
-
-// Under Proton the window gets no mouse messages and the game's mouse never goes through the
-// DirectInput calls we hook (test 3), but the OS cursor position and button state are right.
-// So while the menu is open and no real mouse messages arrive, read them every frame. Called
-// after ImGui_ImplWin32_NewFrame so this position wins. Works the same after alt-tab.
-static void PollMouse()
-{
-    static bool held[3] = {};
-    ImGuiIO& io = ImGui::GetIO();
-    if (!Captured() || MouseMsgsLive()) {
-        for (int b = 0; b < 3; ++b) if (held[b]) { held[b] = false; io.AddMouseButtonEvent(b, false); }
-        return;
-    }
-    POINT p{};
-    if (GetCursorPos(&p) && ScreenToClient(g_hwnd, &p)) io.AddMousePosEvent((float)p.x, (float)p.y);
-    bool front = GetForegroundWindow() == g_hwnd;            // clicks in another window aren't ours
-    static const int vk[3] = { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON };
-    for (int b = 0; b < 3; ++b) {
-        bool down = front && (GetAsyncKeyState(vk[b]) & 0x8000);
-        if (down == held[b]) continue;
-        held[b] = down;
-        io.AddMouseButtonEvent(b, down);
-        if (down) InterlockedIncrement(&g_cntPolledClicks);
-    }
 }
 
 // ===========================================================================
@@ -307,48 +257,17 @@ static void LogLoadedModules()
     CloseHandle(snap);
 }
 
-static void InitImGui(IDirect3DDevice9* dev)
+static HWND WindowOf(IDirect3DDevice9* dev)
 {
     D3DDEVICE_CREATION_PARAMETERS cp{};
     dev->GetCreationParameters(&cp);
-    g_hwnd = cp.hFocusWindow;
-    if (!g_hwnd) {
+    HWND hwnd = cp.hFocusWindow;
+    if (!hwnd) {
         IDirect3DSwapChain9* sc = nullptr;
         D3DPRESENT_PARAMETERS pp{};
-        if (SUCCEEDED(dev->GetSwapChain(0, &sc))) { sc->GetPresentParameters(&pp); sc->Release(); g_hwnd = pp.hDeviceWindow; }
+        if (SUCCEEDED(dev->GetSwapChain(0, &sc))) { sc->GetPresentParameters(&pp); sc->Release(); hwnd = pp.hDeviceWindow; }
     }
-    RECT rc{}; GetClientRect(g_hwnd, &rc);
-    Log("Game window %p, %ldx%ld, render thread %lu", g_hwnd, rc.right - rc.left, rc.bottom - rc.top, GetCurrentThreadId());
-
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    static std::string ini = Config::Dir() + "imgui.ini";
-    io.IniFilename = ini.c_str();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NoMouseCursorChange;
-    Config::Init();                       // before the fonts: the text size setting decides their size
-    Theme::BuildFonts((float)(rc.bottom - rc.top));
-
-    ImGui_ImplWin32_Init(g_hwnd);
-    ImGui_ImplDX9_Init(dev);
-    g_origWndProc = (WNDPROC)SetWindowLongPtrW(g_hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
-    g_device = dev;
-    g_imguiReady = true;
-    Log("ImGui initialised (backend dx9 + win32)");
-}
-
-static void PollToggleKey()
-{
-    static bool wasDown = false;
-    bool down = (GetAsyncKeyState(g_toggles.menuKey) & 0x8000) != 0;
-    if (down && !wasDown && GetForegroundWindow() == g_hwnd) {
-        Menu::Toggle();
-        InterlockedExchange(&g_diResetPending, 1);
-        ImGui::GetIO().MouseDrawCursor = false;   // the menu draws its own cursor
-        if (Menu::IsOpen()) ClipCursor(nullptr);
-        else Config::AutoSave();
-    }
-    wasDown = down;
+    return hwnd;
 }
 
 // One overlay frame. insideScene: called from EndScene, so no BeginScene/EndScene of our own.
@@ -356,49 +275,15 @@ static void DrawFrame(IDirect3DDevice9* dev, bool insideScene, const char* via)
 {
     if (g_inOverlay) return;
     g_inOverlay = true;
-    if (!g_imguiReady) { InitImGui(dev); Log("First overlay frame drawn via %s", via); }
-    else if (dev != g_device && !insideScene) {
-        // A device that really presents beats one we only saw ending scenes: move ImGui to it.
-        static int switches = 0;
-        if (switches < 4) {
-            ++switches;
-            Log("Overlay moves to device %p (was %p) via %s", dev, g_device, via);
-            Blur::Release();
-            ImGui_ImplDX9_Shutdown();
-            ImGui_ImplDX9_Init(dev);
-            g_device = dev;
-        }
+    if (!g_hwnd) {
+        g_hwnd = WindowOf(dev);
+        RECT rc{}; GetClientRect(g_hwnd, &rc);
+        Log("Game window %p, %ldx%ld, render thread %lu; first overlay frame via %s", g_hwnd, rc.right - rc.left,
+            rc.bottom - rc.top, GetCurrentThreadId(), via);
+        g_origWndProc = (WNDPROC)SetWindowLongPtrW(g_hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
     }
-    if (dev == g_device && dev->TestCooperativeLevel() == D3D_OK) {
-        InterlockedIncrement(&g_cntFrames);
-        PollToggleKey();
-        RECT rc{};
-        if (GetClientRect(g_hwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
-            g_clientW = rc.right - rc.left;
-            g_clientH = rc.bottom - rc.top;
-        }
-        if (rc.bottom > rc.top && Theme::FontsOutdated((float)(rc.bottom - rc.top))) {
-            ImGui_ImplDX9_InvalidateDeviceObjects();          // NewFrame uploads the rebuilt atlas
-            Theme::BuildFonts((float)(rc.bottom - rc.top));
-        }
-        FeedQueuedInput();
-        ImGui_ImplDX9_NewFrame();
-        ImGui_ImplWin32_NewFrame();
-        PollMouse();
-        ImGui::NewFrame();
-        Menu::Render(dev);
-        ImGui::EndFrame();
-        if (!insideScene) Blur::Capture(dev);   // the frosted backdrop needs this frame's game image
-        else Blur::Capture(nullptr);
-        if (insideScene) {
-            ImGui::Render();
-            ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-        } else if (SUCCEEDED(dev->BeginScene())) {
-            ImGui::Render();
-            ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());
-            dev->EndScene();
-        }
-    }
+    InterlockedIncrement(&g_cntFrames);
+    Loader::Frame(dev, g_hwnd, insideScene);
     g_inOverlay = false;
 }
 
@@ -508,14 +393,13 @@ static HRESULT WINAPI hkReset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp)
 {
     auto o = (Reset_t)Orig(dev, 16);
     InterlockedIncrement(&g_cntReset);
-    if (g_imguiReady) ImGui_ImplDX9_InvalidateDeviceObjects();
-    Blur::Release();
+    Loader::BeforeReset();
     HRESULT hr = o(dev, pp);
     static LONG failures = 0;
     if (SUCCEEDED(hr) || InterlockedIncrement(&failures) <= 5)   // a lost device retries every frame
         Log("IDirect3DDevice9::Reset -> 0x%08lX (%ux%u)", hr, pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0);
     if (SUCCEEDED(hr)) failures = 0;
-    if (g_imguiReady && SUCCEEDED(hr)) ImGui_ImplDX9_CreateDeviceObjects();
+    if (SUCCEEDED(hr)) Loader::AfterReset();
     return hr;
 }
 
@@ -580,11 +464,12 @@ static DWORD WINAPI Watchdog(LPVOID)
             }
         }
         ReleaseSRWLockShared(&g_slotLock);
-        LiveState live = Features::Live();
+        unsigned ticks = 0; bool inGame = false;
+        Loader::Status(&ticks, &inGame);
         if (i < 12 || g_cntFrames == lastFrames)
-            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld keyMsgs=%ld rawInput=%ld rawCalls=%ld dinput=%ld diWheel=%ld diKeyEv=%ld polledClicks=%ld",
-                g_cntPresent, g_cntPresentEx, g_cntSwapPresent, g_cntEndScene, g_cntReset, g_cntFrames, live.ticks, live.inGame,
-                g_cntMouseMsg, g_cntKeyMsg, g_cntRawInput, g_cntRawCalls, g_cntDInput, g_cntDIMouseEv, g_cntDIKeyEv, g_cntPolledClicks);
+            Log("Watchdog: Present=%ld PresentEx=%ld SwapPresent=%ld EndScene=%ld Reset=%ld overlayFrames=%ld | scriptTicks=%u inGame=%d | mouseMsgs=%ld keyMsgs=%ld rawInput=%ld rawCalls=%ld dinput=%ld diWheel=%ld diKeyEv=%ld",
+                g_cntPresent, g_cntPresentEx, g_cntSwapPresent, g_cntEndScene, g_cntReset, g_cntFrames, ticks, inGame,
+                g_cntMouseMsg, g_cntKeyMsg, g_cntRawInput, g_cntRawCalls, g_cntDInput, g_cntDIMouseEv, g_cntDIKeyEv);
         lastFrames = g_cntFrames;
     }
     return 0;
@@ -744,6 +629,26 @@ static UINT WINAPI hkGetRawInputBuffer(PRAWINPUT data, PUINT size, UINT header)
     UINT r = oGetRawInputBuffer(data, size, header);
     if (Captured() && data && r != (UINT)-1) return 0;   // drained, but the game sees nothing
     return r;
+}
+
+size_t Hooks::TakeInput(QueuedMsg* out, size_t max)
+{
+    AcquireSRWLockExclusive(&g_msgLock);
+    size_t n = 0;
+    for (; n < max && !g_msgs.empty(); ++n) { out[n] = g_msgs.front(); g_msgs.pop_front(); }
+    ReleaseSRWLockExclusive(&g_msgLock);
+    return n;
+}
+
+bool Hooks::MouseMsgsLive() { return ::MouseMsgsLive(); }
+
+// The core reports the menu state every frame; on a change, forget held keys and free the cursor.
+void Hooks::SetMenuOpen(bool open)
+{
+    if ((g_menuOpen != 0) == open) return;
+    InterlockedExchange(&g_menuOpen, open);
+    InterlockedExchange(&g_diResetPending, 1);
+    if (open) ClipCursor(nullptr);
 }
 
 bool Hooks::InstallInputHooks()

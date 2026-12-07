@@ -10,4 +10,7 @@ void LogInit(HMODULE self);
 void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void InstallCrashHandlers();
 
+void LogWrite(const char* line);                               // loader: one finished line into the file
+void LogAttach(void (*sink)(const char*), const char* gameDir); // core: send lines to the loader instead
+
 const std::string& GameDir();   // game root, with trailing backslash

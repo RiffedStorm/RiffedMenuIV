@@ -17,9 +17,8 @@
 // A native handler is a plain cdecl function taking a call context (args in, result out).
 namespace SH {
 
-bool Init();                       // load ScriptHook and register our thread; logs what fails
-bool Loaded();                     // ScriptHook.dll is present and the exports were found
-void SetTick(void (*fn)());        // called once per game frame from the script thread
+// Core side: native calls. The thread itself is registered by the loader (sh_thread.cpp).
+bool Loaded();                     // the loader registered our script thread
 
 void* Resolve(const char* name);   // native handler by name, nullptr (logged once) if unknown
 

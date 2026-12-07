@@ -5,6 +5,8 @@
 namespace Config {
 void Init();                              // load meta file, then the autoload (or default) config
 void SaveDefault();                       // settings used while multiple configs are off
+void GiveHandoff();                       // hot reload: old core leaves its live settings behind
+void TakeHandoff();                       // new core picks them up (after Init)
 void ResetOptions();                      // options back to defaults; configs, favorites and language stay
 void FactoryReset();                      // back to a fresh install: settings, configs and switches
 std::string Dir();                        // game\RiffedMenuIV\ (created on demand)

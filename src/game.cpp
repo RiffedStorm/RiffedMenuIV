@@ -101,7 +101,7 @@ int g_veh = 0;       // vehicle the player is using, 0 when on foot
 
 // Vehicle we made indestructible, so we can undo it when the toggle goes off or we leave it.
 int  g_godVeh = 0;
-bool g_godPed = false;
+bool g_godPed = true;    // true at start: if god mode is off, clear it once (a previous core may have set it)
 
 struct PendingSpawn { bool active = false; uint32_t model = 0; bool inside = false; DWORD since = 0; char name[48] = ""; };
 PendingSpawn g_spawn;

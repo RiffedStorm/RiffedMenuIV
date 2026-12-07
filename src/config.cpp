@@ -145,6 +145,25 @@ void Init()
 }
 
 void SaveDefault() { WriteFile(Dir() + "settings.ini"); WriteMeta(); }
+
+// Hot reload: the old core writes its live settings (saved or not) and the name of the loaded
+// config; the new core reads them right after Init and deletes the files.
+void GiveHandoff()
+{
+    WriteFile(Dir() + "hotreload.ini");
+    std::ofstream(Dir() + "hotreload.current", std::ios::trunc) << g_current;
+}
+
+void TakeHandoff()
+{
+    if (!ReadFile(Dir() + "hotreload.ini")) return;
+    std::ifstream f(Dir() + "hotreload.current");
+    std::getline(f, g_current);
+    f.close();
+    DeleteFileA((Dir() + "hotreload.ini").c_str());
+    DeleteFileA((Dir() + "hotreload.current").c_str());
+    Log("Config: carried the settings over from the previous core");
+}
 void SaveMeta() { WriteMeta(); }
 
 void AutoSave()

@@ -31,13 +31,20 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_compile_definitions(imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 
-add_library(RiffedMenuIV SHARED
-    src/main.cpp
-    src/log.cpp
+# Three outputs:
+#   RiffedMenuIV.asi (dev loader) + RiffedMenuIV-core.dll (menu, features; hot-reloadable)
+#   release/RiffedMenuIV.asi: both halves in one file, no hot reload - what gets shared
+# See src/core_api.h for the split.
+set(LOADER_SOURCES src/main.cpp src/log.cpp src/hooks.cpp src/loader.cpp src/sh_thread.cpp)
+set(WARNINGS -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type)
+# Fully static runtime -> only system DLLs that Proton/Windows already ship.
+set(STATIC_LINK -static -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
+
+add_library(core_objs OBJECT
+    src/core.cpp
     src/scripthook.cpp
     src/game.cpp
     src/features.cpp
-    src/hooks.cpp
     src/menu.cpp
     src/config.cpp
     src/i18n.cpp
@@ -45,10 +52,26 @@ add_library(RiffedMenuIV SHARED
     src/widgets.cpp
     src/icons.cpp
     src/blur.cpp)
-target_link_libraries(RiffedMenuIV PRIVATE imgui minhook d3d9 dinput8 dxguid dwmapi gdi32 imm32 shell32)
-target_compile_options(RiffedMenuIV PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts -Wall -Wextra -Wno-unused-parameter -Wno-cast-function-type)
+target_link_libraries(core_objs PUBLIC imgui)
+target_compile_options(core_objs PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts ${WARNINGS})
 
-# Fully static runtime -> the .asi only depends on system DLLs Proton already ships.
-target_link_options(RiffedMenuIV PRIVATE -static -static-libgcc -static-libstdc++ -Wl,--enable-stdcall-fixup)
+add_library(RiffedMenuIV-core SHARED $<TARGET_OBJECTS:core_objs> src/log.cpp)
+target_link_libraries(RiffedMenuIV-core PRIVATE imgui d3d9 dwmapi gdi32 imm32 shell32)
+target_compile_options(RiffedMenuIV-core PRIVATE ${WARNINGS})
+target_link_options(RiffedMenuIV-core PRIVATE ${STATIC_LINK})
+set_target_properties(RiffedMenuIV-core PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV-core")
 
+add_library(RiffedMenuIV SHARED ${LOADER_SOURCES})
+target_link_libraries(RiffedMenuIV PRIVATE minhook d3d9 dinput8 dxguid)
+target_compile_options(RiffedMenuIV PRIVATE ${WARNINGS})
+target_link_options(RiffedMenuIV PRIVATE ${STATIC_LINK})
 set_target_properties(RiffedMenuIV PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV" SUFFIX ".asi")
+
+add_library(RiffedMenuIV-release SHARED ${LOADER_SOURCES} $<TARGET_OBJECTS:core_objs>)
+target_compile_definitions(RiffedMenuIV-release PRIVATE RIFFED_SINGLE_FILE)
+target_link_libraries(RiffedMenuIV-release PRIVATE imgui minhook d3d9 dinput8 dxguid dwmapi gdi32 imm32 shell32)
+target_compile_options(RiffedMenuIV-release PRIVATE ${WARNINGS})
+target_link_options(RiffedMenuIV-release PRIVATE ${STATIC_LINK})
+set_target_properties(RiffedMenuIV-release PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV" SUFFIX ".asi"
+                      LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release
+                      ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/release)

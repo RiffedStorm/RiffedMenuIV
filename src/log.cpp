@@ -8,6 +8,8 @@ static std::string      g_dir;
 static CRITICAL_SECTION g_lock;
 static HMODULE          g_self = nullptr;
 static LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
+static void (*g_sink)(const char*) = nullptr;   // core DLL: lines go to the loader's log
+static bool g_lockReady = false;
 
 const std::string& GameDir() { return g_dir; }
 
@@ -15,6 +17,7 @@ void LogInit(HMODULE self)
 {
     g_self = self;
     InitializeCriticalSection(&g_lock);
+    g_lockReady = true;
 
     char path[MAX_PATH];
     GetModuleFileNameA(self, path, MAX_PATH);
@@ -34,11 +37,24 @@ void Log(const char* fmt, ...)
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
 
+    if (g_sink) g_sink(buf);
+    else LogWrite(buf);
+}
+
+void LogWrite(const char* line)
+{
+    if (!g_lockReady) return;
     EnterCriticalSection(&g_lock);
     DWORD ms = GetTickCount();
-    if (g_log) { fprintf(g_log, "[%8lu.%03lu] %s\n", ms / 1000, ms % 1000, buf); fflush(g_log); }
+    if (g_log) { fprintf(g_log, "[%8lu.%03lu] %s\n", ms / 1000, ms % 1000, line); fflush(g_log); }
     LeaveCriticalSection(&g_lock);
-    OutputDebugStringA(buf);   // also visible via WINEDEBUG=+debugstr
+    OutputDebugStringA(line);   // also visible via WINEDEBUG=+debugstr
+}
+
+void LogAttach(void (*sink)(const char*), const char* gameDir)
+{
+    if (sink != LogWrite) g_sink = sink;   // single-file build: same module, write directly
+    g_dir = gameDir;
 }
 
 // ---------------------------------------------------------------------------
