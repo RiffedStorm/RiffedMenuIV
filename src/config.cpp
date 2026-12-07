@@ -31,7 +31,7 @@ std::vector<Entry>& Table()
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip);
     // World
     B("freezeTime", g.freezeTime); I("frozenHour", g.frozenHour); I("frozenMinute", g.frozenMinute);
-    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); F("gameSpeed", g.gameSpeed); B("aimSlowmo", g.aimSlowmo);
+    B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); B("aimSlowmo", g.aimSlowmo);   // gameSpeed isn't saved: the game always starts at normal speed
     // Interface
     I("menuKey", g.menuKey); I("noclipKey", g.noclipKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
     B("animations", g.animations); B("blur", g.blur); I("language", g.language);

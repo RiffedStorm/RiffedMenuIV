@@ -38,7 +38,7 @@ struct Toggles {
     int  frozenMinute   = 0;
     bool lockWeather    = false;
     int  lockedWeather  = 1;        // Game weather id, see Game::kWeathers
-    float gameSpeed     = 1.0f;     // SET_TIME_SCALE, 0.1-1
+    float gameSpeed     = 1.0f;     // SET_TIME_SCALE, 0.1-1; not saved (starts normal, like noclip)
     bool  aimSlowmo     = false;    // slow motion while holding the right mouse button on foot
 
     // Interface
