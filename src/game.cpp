@@ -1,4 +1,5 @@
 #include "game.h"
+#include "config.h"
 #include "features.h"
 #include "i18n.h"
 #include "log.h"
@@ -742,6 +743,60 @@ void SetPedProp(int anchor, int index)
     g_outfitDirty = true;
 }
 
+// The main character's own clothes, taken when he's swapped for another model and put back when he
+// returns (SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE gives a stock outfit, not what he wore).
+// Kept per episode in RiffedMenuIV\player-outfit.ini so a restart or hot reload doesn't lose it.
+struct SavedOutfit { bool valid = false; int d[kComponentCount], t[kComponentCount], prop[2]; };
+
+std::string OutfitFile() { return Config::Dir() + "player-outfit.ini"; }
+
+void WriteSavedOutfit(int episode, const SavedOutfit& o)
+{
+    char key[16]; snprintf(key, sizeof(key), "episode%d", episode);
+    std::string line;
+    for (int c = 0; c < kComponentCount; ++c) line += std::to_string(o.d[c]) + " " + std::to_string(o.t[c]) + " ";
+    line += std::to_string(o.prop[0]) + " " + std::to_string(o.prop[1]);
+    WritePrivateProfileStringA("outfit", key, line.c_str(), OutfitFile().c_str());
+}
+
+SavedOutfit ReadSavedOutfit(int episode)
+{
+    SavedOutfit o;
+    char key[16]; snprintf(key, sizeof(key), "episode%d", episode);
+    char buf[256] = "";
+    GetPrivateProfileStringA("outfit", key, "", buf, sizeof(buf), OutfitFile().c_str());
+    int n = 0, pos = 0, v[kComponentCount * 2 + 2];
+    for (int read; n < kComponentCount * 2 + 2 && sscanf(buf + pos, "%d%n", &v[n], &read) == 1; pos += read) ++n;
+    if (n != kComponentCount * 2 + 2) return o;
+    for (int c = 0; c < kComponentCount; ++c) { o.d[c] = v[c * 2]; o.t[c] = v[c * 2 + 1]; }
+    o.prop[0] = v[kComponentCount * 2]; o.prop[1] = v[kComponentCount * 2 + 1];
+    o.valid = true;
+    return o;
+}
+
+void RememberPlayerOutfit()
+{
+    SavedOutfit o;
+    for (int c = 0; c < kComponentCount; ++c) {
+        o.d[c] = NATIVE(int, GET_CHAR_DRAWABLE_VARIATION, g_ped, c);
+        o.t[c] = NATIVE(int, GET_CHAR_TEXTURE_VARIATION, g_ped, c);
+    }
+    o.prop[0] = PropIndex(0); o.prop[1] = PropIndex(1);
+    WriteSavedOutfit(NATIVE(int, GET_CURRENT_EPISODE), o);
+    Log("Outfit: remembered the main character's clothes");
+}
+
+// false when nothing is remembered for this episode
+bool RestorePlayerOutfit()
+{
+    SavedOutfit o = ReadSavedOutfit(NATIVE(int, GET_CURRENT_EPISODE));
+    if (!o.valid) return false;
+    for (int c = 0; c < kComponentCount; ++c) NATIVE(void, SET_CHAR_COMPONENT_VARIATION, g_ped, c, o.d[c], o.t[c]);
+    NATIVE(void, CLEAR_ALL_CHAR_PROPS, g_ped);
+    for (int a = 0; a < 2; ++a) if (o.prop[a] >= 0) NATIVE(void, SET_CHAR_PROP_INDEX, g_ped, a, o.prop[a]);
+    return true;
+}
+
 void RandomOutfit()  { if (g_ped) { NATIVE(void, SET_CHAR_RANDOM_COMPONENT_VARIATION, g_ped); g_outfitDirty = true; } }
 
 void DefaultOutfit()
@@ -749,7 +804,7 @@ void DefaultOutfit()
     if (!g_ped) return;
     unsigned model = 0;
     NATIVE(void, GET_CHAR_MODEL, g_ped, &model);
-    if (model == Hash("player")) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);   // his saved clothes
+    if (model == Hash("player")) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);   // stock clothes
     else NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, g_ped);
     g_outfitDirty = true;
 }
@@ -900,13 +955,18 @@ void TickModel()
     NATIVE(void, GET_CHAR_HEALTH, g_ped, &hp);
     NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
 
+    unsigned oldModel = 0;
+    NATIVE(void, GET_CHAR_MODEL, g_ped, &oldModel);
+    if (oldModel == Hash("player") && g_model.model != oldModel) RememberPlayerOutfit();
     NATIVE(void, CHANGE_PLAYER_MODEL, g_player, g_model.model);
     NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_model.model);
     int ped = 0;
     NATIVE(void, GET_PLAYER_CHAR, g_player, &ped);
     if (!ped || !NATIVE(bool, DOES_CHAR_EXIST, ped)) { Log("Model: no player ped after the change"); g_ped = 0; return; }
     g_ped = ped;
-    if (g_model.model == Hash("player")) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);
+    if (g_model.model == Hash("player")) {
+        if (!RestorePlayerOutfit()) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);
+    }
     else NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, g_ped);
     for (int i = 0; i < heldN; ++i) NATIVE(void, GIVE_WEAPON_TO_CHAR, g_ped, held[i].id, std::max(held[i].ammo, 1u), false);
     if (current > 0) NATIVE(void, SET_CURRENT_CHAR_WEAPON, g_ped, current, true);

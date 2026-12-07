@@ -669,7 +669,7 @@ static void TabOutfit()
     if (UI::Button(T("Random outfit"), ImVec2(HalfWidth(), 0))) Features::Queue(Game::RandomOutfit);
     ImGui::SameLine();
     if (UI::Button(T("Default outfit"), ImVec2(-1, 0))) Features::Queue(Game::DefaultOutfit);
-    UI::Hint(T("The character's usual clothes - for the main character, the ones last picked in a clothes shop."));
+    UI::Hint(T("The character's standard clothes."));
 
     SectionTitle(T("Character"));
     {
@@ -762,7 +762,7 @@ static void TabOutfit()
     if (UI::Button(selected >= 0 ? btn : T("Pick a character"), ImVec2(-1, 0), UI::Primary) && selected >= 0) apply(selected);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("%s", T("Weapons, health and armour come with you. Double-clicking a name works too."));
+        ImGui::SetTooltip("%s", T("Weapons, health and armour come with you, and the main character gets his clothes back when you return. Double-clicking a name works too."));
 }
 
 // ---------------------------------------------------------------------------
