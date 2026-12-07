@@ -1,0 +1,60 @@
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+// Trainer state shared between the menu (render thread) and the game tick (ScriptHook's
+// script thread). Every field in Toggles is saved by config.cpp.
+//
+// The two threads only share plain bools/ints here (a torn read just means a one-frame
+// delay), plus the queue and live snapshot in Features, which are locked.
+
+struct Toggles {
+    // Player
+    bool godMode        = false;
+    bool neverWanted    = false;
+    bool infiniteAmmo   = false;
+    int  wantedLevel    = 0;        // last value picked on the slider
+
+    // Vehicle
+    bool vehicleGod     = false;
+    bool autoRepair     = false;
+    bool spawnInside    = true;
+    std::vector<std::string> favorites;   // model names, in the user's order
+
+    // Interface
+    int   menuKey    = 0x73;   // VK_F4
+    float textScale  = 1.0f;
+    float opacity    = 1.0f;
+    int   accent     = 0;      // Theme preset: 0 Liberty amber
+    bool  animations = true;
+    bool  blur       = false;  // frosted glass behind the menu
+    int   language   = 0;      // 0 English, 1 Polish
+};
+
+// What the game tick last saw, for the menu to display. Copied under a lock.
+struct LiveState {
+    bool     scriptHook = false;   // our script thread has ticked at least once
+    bool     inGame     = false;   // the player ped exists
+    int      health     = 0;
+    int      armour     = 0;
+    int      wanted     = 0;
+    bool     inVehicle  = false;
+    int      vehHealth  = 0;       // body, 0..1000
+    float    engHealth  = 0;       // engine, -4000..1000
+    unsigned vehModel   = 0;       // model hash
+    unsigned ticks      = 0;
+};
+
+extern Toggles g_toggles;
+
+namespace Features {
+void Queue(std::function<void()> fn);          // run on the next game (script) tick
+void RunQueued();                              // script thread: run what the menu queued
+LiveState Live();                              // copy of the latest snapshot
+void SetLive(const LiveState& s);              // script thread
+
+// Toasts can be raised from either thread; the menu shows them on its next frame.
+void NotifyPush(const char* text);
+void NotifyToggle(const char* label, bool on);
+}

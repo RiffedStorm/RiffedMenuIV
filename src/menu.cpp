@@ -1,0 +1,829 @@
+#include "menu.h"
+#include "blur.h"
+#include "config.h"
+#include "features.h"
+#include "game.h"
+#include "i18n.h"
+#include "icons.h"
+#include "log.h"
+#include "scripthook.h"
+#include "theme.h"
+#include "version.h"
+#include "widgets.h"
+#include "imgui.h"
+#include "imgui_internal.h"
+#include <windows.h>
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <vector>
+
+static bool g_open = false;
+using Theme::S;
+
+// ---------------------------------------------------------------------------
+// Toasts: slide in at the bottom right, stack upwards, fade out. The game thread can raise
+// them too, so new ones wait in a locked list until the next menu frame picks them up.
+// ---------------------------------------------------------------------------
+struct Toast { std::string text; int state; double start; float y; };   // state: -1 message, 0 off, 1 on
+static std::deque<Toast> g_toasts;
+static const double kToastLife = 2.8;
+static SRWLOCK g_pendingLock = SRWLOCK_INIT;
+static std::vector<std::pair<std::string, int>> g_pending;
+
+static void QueueToast(const std::string& text, int state)
+{
+    AcquireSRWLockExclusive(&g_pendingLock);
+    if (g_pending.size() < 16) g_pending.emplace_back(text, state);
+    ReleaseSRWLockExclusive(&g_pendingLock);
+}
+
+static void PushToast(const std::string& text, int state)
+{
+    double now = ImGui::GetTime();
+    // Flipping the same option again replaces its toast instead of stacking a new one.
+    for (auto it = g_toasts.begin(); it != g_toasts.end(); ++it)
+        if (it->text == text && (state >= 0 || it->state < 0)) { it->state = state; it->start = now - 0.3; return; }
+    g_toasts.push_back({ text, state, now, -1.0f });
+    if (g_toasts.size() > 5) g_toasts.pop_front();
+}
+
+static void Notify(const char* fmt, ...)
+{
+    char buf[256];
+    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+    PushToast(buf, -1);
+}
+
+static void NotifyToggle(const char* label, bool on) { PushToast(label, on ? 1 : 0); }
+
+void Features::NotifyPush(const char* text) { QueueToast(text, -1); }
+void Features::NotifyToggle(const char* label, bool on) { QueueToast(label, on ? 1 : 0); }
+
+static void DrawToasts()
+{
+    using namespace Theme;
+    {
+        std::vector<std::pair<std::string, int>> in;
+        AcquireSRWLockExclusive(&g_pendingLock);
+        in.swap(g_pending);
+        ReleaseSRWLockExclusive(&g_pendingLock);
+        for (auto& p : in) PushToast(p.first, p.second);
+    }
+    double now = ImGui::GetTime();
+    while (!g_toasts.empty() && now - g_toasts.front().start > kToastLife + 0.35) g_toasts.pop_front();
+    if (g_toasts.empty()) return;
+
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    const float h = S(46), gap = S(8), maxW = std::min(S(420), ds.x * 0.4f);
+    float slot = 0;
+    for (int i = (int)g_toasts.size() - 1; i >= 0; --i) {
+        Toast& t = g_toasts[i];
+        float age = (float)(now - t.start), life = (float)kToastLife;
+        float in = UI::AnimationsOn() ? std::clamp(age / 0.28f, 0.0f, 1.0f) : 1.0f;
+        float out = std::clamp((life + 0.35f - age) / 0.35f, 0.0f, 1.0f);
+        in = 1.0f - powf(1.0f - in, 3.0f);
+        if (t.y < 0) t.y = slot;
+        UI::Ease(t.y, slot, 12.0f);
+        slot += h + gap;
+
+        const char* pill = t.state < 0 ? nullptr : t.state ? T("ON") : T("OFF");
+        float pillW = pill ? ImGui::CalcTextSize(pill).x + S(18) : 0;
+        float textW = std::min(ImGui::CalcTextSize(t.text.c_str()).x, maxW - S(56) - pillW);
+        float w = textW + S(56) + pillW;
+        float x1 = ds.x - S(22) + (1.0f - in) * (w + S(40)), x0 = x1 - w;
+        float y1 = ds.y - S(26) - t.y, y0 = y1 - h;
+        float a = std::min(in, out);
+        auto C = [&](const ImVec4& c, float k = 1.0f) { return ImGui::GetColorU32(Alpha(c, k * a)); };
+
+        for (int k = 1; k <= 4; ++k) dl->AddRect(ImVec2(x0 - k, y0 - k + S(3)), ImVec2(x1 + k, y1 + k + S(3)), C(P.shadow, 0.10f), S(12) + k, 0, S(2));
+        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), C(ImVec4(0.07f, 0.078f, 0.09f, 0.95f)), S(12));
+        dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), C(ImVec4(1, 1, 1, 0.08f)), S(12), 0, 1.0f);
+        ImVec4 mark = t.state == 0 ? P.textDim : P.accent;
+        dl->AddRectFilled(ImVec2(x0 + S(10), y0 + S(12)), ImVec2(x0 + S(13), y1 - S(12)), C(mark), S(2));
+        Icons::Draw(dl, t.state < 0 ? Icons::Bell : Icons::Check, ImVec2(x0 + S(29), (y0 + y1) * 0.5f), S(16), C(mark));
+        UI::TextFit(dl, ImVec2(x0 + S(44), (y0 + y1) * 0.5f - ImGui::GetFontSize() * 0.5f), C(P.text), t.text.c_str(), nullptr, textW);
+        if (pill) {
+            ImVec2 pa(x1 - pillW - S(10), y0 + S(12)), pb(x1 - S(10), y1 - S(12));
+            dl->AddRectFilled(pa, pb, C(t.state ? P.accent : ImVec4(1, 1, 1, 0.12f)), (pb.y - pa.y) * 0.5f);
+            ImGui::PushFont(Small);
+            ImVec2 ts = ImGui::CalcTextSize(pill);
+            dl->AddText(ImVec2((pa.x + pb.x - ts.x) * 0.5f, (pa.y + pb.y - ts.y) * 0.5f), C(t.state ? P.onAccent : P.textMuted), pill);
+            ImGui::PopFont();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers shared by the pages
+// ---------------------------------------------------------------------------
+static void SectionTitle(const char* text) { UI::Section(text); }
+
+static bool Toggle(const char* label, bool* v, const char* hint = nullptr)
+{
+    bool changed = UI::Checkbox(label, v, hint);
+    if (changed) NotifyToggle(label, *v);
+    return changed;
+}
+
+static bool ContainsI(const char* hay, const char* needle)
+{
+    if (!*needle) return true;
+    for (const char* h = hay; *h; ++h) {
+        const char* a = h; const char* b = needle;
+        while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) { ++a; ++b; }
+        if (!*b) return true;
+    }
+    return false;
+}
+
+static bool StarButton(bool on)
+{
+    float h = ImGui::GetTextLineHeight();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton("##star", ImVec2(h, h));
+    bool hot = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 c(p.x + h * 0.5f, p.y + h * 0.5f), pts[10];
+    float R = h * 0.46f, r = R * 0.42f;
+    for (int i = 0; i < 10; ++i) {
+        float a = -1.5707963f + i * 0.6283185f, l = i % 2 ? r : R;
+        pts[i] = ImVec2(c.x + cosf(a) * l, c.y + sinf(a) * l);
+    }
+    ImU32 col = on ? Theme::Col(Theme::P.accent) : hot ? Theme::Col(Theme::P.text) : Theme::Col(Theme::P.textDim);
+    if (on) dl->AddConcavePolyFilled(pts, 10, col);
+    else dl->AddPolyline(pts, 10, col, ImDrawFlags_Closed, S(1.3f));
+    return clicked;
+}
+
+// Click the chip, then press the key to bind. Escape cancels.
+static bool Keybind(const char* label, int* vk)
+{
+    char name[48] = "";
+    if (*vk == VK_XBUTTON1) snprintf(name, sizeof(name), "%s", T("Mouse side button 1"));
+    else if (*vk == VK_XBUTTON2) snprintf(name, sizeof(name), "%s", T("Mouse side button 2"));
+    else if (*vk == VK_MBUTTON) snprintf(name, sizeof(name), "%s", T("Middle mouse button"));
+    else {
+        UINT sc = MapVirtualKeyA(*vk, MAPVK_VK_TO_VSC);
+        LONG lp = sc << 16;
+        if (*vk == VK_INSERT || *vk == VK_DELETE || *vk == VK_HOME || *vk == VK_END || *vk == VK_PRIOR || *vk == VK_NEXT) lp |= 1 << 24;
+        if (!GetKeyNameTextA(lp, name, sizeof(name))) snprintf(name, sizeof(name), "#%d", *vk);
+    }
+    return UI::KeyChip(label, vk, T("Press a key..."), name);
+}
+
+static float HalfWidth() { return (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f; }
+static void SliderF(const char* id, float* v, float lo, float hi, const char* fmt) { ImGui::SetNextItemWidth(-1); UI::SliderFloat(id, v, lo, hi, fmt); }
+
+// The menu draws every frame, the game tick runs on its own thread: read its snapshot once per frame.
+static LiveState g_live;
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+static void TabPlayer()
+{
+    SectionTitle(T("Toggles"));
+    if (ImGui::BeginTable("##ptoggles", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("God mode"), &g_toggles.godMode, T("Bullet, fire, explosion, collision and melee proof, and health stays full."));
+        ImGui::TableNextColumn(); Toggle(T("Infinite ammo"), &g_toggles.infiniteAmmo, T("Keeps the magazine and the reserve of the weapon in your hands full - no reloading."));
+        ImGui::TableNextColumn(); Toggle(T("Never wanted"), &g_toggles.neverWanted, T("The police never chase you: any wanted level is cleared at once."));
+        ImGui::EndTable();
+    }
+
+    SectionTitle(T("Health & armour"));
+    char ov[48];
+    snprintf(ov, sizeof(ov), T("Health %d / 200"), g_live.health);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.85f, 0.27f, 0.27f, 1));
+    UI::ProgressBar(std::clamp(g_live.health / 200.0f, 0.0f, 1.0f), ImVec2(HalfWidth(), 0), ov);
+    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    snprintf(ov, sizeof(ov), T("Armour %d"), g_live.armour);
+    ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.35f, 0.6f, 0.95f, 1));
+    UI::ProgressBar(std::clamp(g_live.armour / 100.0f, 0.0f, 1.0f), ImVec2(-1, 0), ov);
+    ImGui::PopStyleColor();
+    if (UI::Button(T("Full health"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::FullHealth); Notify("%s", T("Health refilled")); }
+    ImGui::SameLine();
+    if (UI::Button(T("Full armour"), ImVec2(-1, 0))) { Features::Queue(Game::FullArmour); Notify("%s", T("Armour refilled")); }
+
+    SectionTitle(T("Wanted level"));
+    int wanted = g_live.wanted;
+    ImGui::BeginDisabled(g_toggles.neverWanted);
+    ImGui::SetNextItemWidth(-1);
+    if (UI::SliderInt("##wanted", &wanted, 0, 6, T("%d stars"))) {
+        g_toggles.wantedLevel = wanted;
+        Features::Queue([wanted] { Game::SetWanted(wanted); });
+    }
+    UI::Register(T("Wanted level"));
+    float w = HalfWidth();
+    if (UI::Button(T("Clear wanted level"), ImVec2(w, 0))) { Features::Queue([] { Game::SetWanted(0); }); Notify("%s", T("Wanted level cleared")); }
+    ImGui::SameLine();
+    if (UI::Button(T("Six stars"), ImVec2(-1, 0))) Features::Queue([] { Game::SetWanted(6); });
+    ImGui::EndDisabled();
+    if (g_toggles.neverWanted) ImGui::TextDisabled("%s", T("Turn off Never wanted to change your wanted level."));
+}
+
+// ---------------------------------------------------------------------------
+// Vehicle
+// ---------------------------------------------------------------------------
+static void Spawn(const Game::VehicleEntry& v)
+{
+    std::string model = v.model;
+    bool inside = g_toggles.spawnInside;
+    Features::Queue([model, inside] { Game::SpawnVehicle(model.c_str(), inside); });
+    Notify(T("Spawning %s"), v.name);
+}
+
+static void TabVehicle()
+{
+    SectionTitle(T("Current vehicle"));
+    if (g_live.inVehicle) {
+        const Game::VehicleEntry* e = Game::VehicleByHash(g_live.vehModel);
+        char ov[96];
+        if (e) snprintf(ov, sizeof(ov), T("%s  -  body %d / 1000"), e->name, g_live.vehHealth);
+        else snprintf(ov, sizeof(ov), T("Vehicle  -  body %d / 1000"), g_live.vehHealth);
+        UI::ProgressBar(std::clamp(g_live.vehHealth / 1000.0f, 0.0f, 1.0f), ImVec2(-1, 0), ov);
+    } else {
+        ImGui::TextDisabled("%s", T("Not in a vehicle"));
+    }
+    if (ImGui::BeginTable("##vtoggles", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Indestructible vehicle"), &g_toggles.vehicleGod, T("The vehicle you're in takes no damage, its tyres can't burst, and any damage is repaired."));
+        ImGui::TableNextColumn(); Toggle(T("Auto repair"), &g_toggles.autoRepair, T("Repairs the vehicle you're in as soon as it gets damaged."));
+        ImGui::EndTable();
+    }
+    ImGui::BeginDisabled(!g_live.inVehicle);
+    if (UI::Button(T("Repair"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::RepairVehicle); Notify("%s", T("Vehicle repaired")); }
+    ImGui::SameLine();
+    if (UI::Button(T("Flip upright"), ImVec2(-1, 0))) Features::Queue(Game::FlipVehicle);
+    ImGui::EndDisabled();
+
+    SectionTitle(T("Spawner"));
+    static char filter[64] = "";
+    static int category = 0;      // 0 All, 1 Favorites, 2+ category n-2
+    static int selected = -1;
+    ImGui::SetNextItemWidth(HalfWidth());
+    UI::SearchBox("##vfilter", T("Search vehicles..."), filter, sizeof(filter));
+    ImGui::SameLine();
+    {
+        auto catName = [](int i) { return i == 0 ? T("All") : i == 1 ? T("Favorites") : T(Game::kVehicleCategories[i - 2]); };
+        std::vector<const char*> names;
+        for (int i = 0; i < Game::kVehicleCategoryCount + 2; ++i) names.push_back(catName(i));
+        ImGui::SetNextItemWidth(-1);
+        UI::Combo("##vcat", &category, names.data(), (int)names.size());
+    }
+    Toggle(T("Spawn inside"), &g_toggles.spawnInside, T("Puts you in the driver's seat of the new vehicle."));
+
+    auto& favs = g_toggles.favorites;
+    auto isFav = [&](const char* m) { return std::find(favs.begin(), favs.end(), m) != favs.end(); };
+    auto matches = [&](const Game::VehicleEntry& v) {
+        if (category >= 2 && v.category != category - 2) return false;
+        return ContainsI(v.name, filter) || ContainsI(v.model, filter);
+    };
+    // Starred vehicles first, in the user's order, then the rest of the list.
+    std::vector<int> rows;
+    for (const std::string& m : favs)
+        for (int i = 0; i < Game::kVehicleCount; ++i)
+            if (m == Game::kVehicles[i].model && matches(Game::kVehicles[i])) rows.push_back(i);
+    size_t favRows = rows.size();
+    if (category != 1)
+        for (int i = 0; i < Game::kVehicleCount; ++i)
+            if (!isFav(Game::kVehicles[i].model) && matches(Game::kVehicles[i])) rows.push_back(i);
+
+    float footer = ImGui::GetFrameHeightWithSpacing();
+    int toggleFav = -1;
+    if (UI::BeginChild("##vlist", ImVec2(0, std::max(S(160), ImGui::GetContentRegionAvail().y - footer)), ImGuiChildFlags_Borders)) {
+        ImGuiListClipper clip;
+        clip.Begin((int)rows.size());
+        while (clip.Step()) {
+            for (int r = clip.DisplayStart; r < clip.DisplayEnd; ++r) {
+                int i = rows[r];
+                const Game::VehicleEntry& v = Game::kVehicles[i];
+                ImGui::PushID(i);
+                if (StarButton((size_t)r < favRows)) toggleFav = i;
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", T("Add to or remove from favorites"));
+                ImGui::SameLine();
+                const char* cat = T(Game::kVehicleCategories[v.category]);
+                ImGui::PushFont(Theme::Small);
+                float catW = std::min(ImGui::CalcTextSize(cat).x, ImGui::GetContentRegionAvail().x * 0.45f);
+                ImGui::PopFont();
+                char label[96];
+                snprintf(label, sizeof(label), "%s##row", v.name);
+                ImVec2 rowPos = ImGui::GetCursorScreenPos();
+                if (UI::Selectable(label, selected == i, ImGuiSelectableFlags_AllowDoubleClick | ImGuiSelectableFlags_AllowOverlap,
+                                   ImVec2(ImGui::GetContentRegionAvail().x - catW - S(10), 0))) {
+                    selected = i;
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) Spawn(v);
+                }
+                ImGui::PushFont(Theme::Small);
+                float x = rowPos.x + ImGui::GetContentRegionAvail().x + (ImGui::GetCursorScreenPos().x - rowPos.x) - catW;
+                UI::TextFit(ImGui::GetWindowDrawList(), ImVec2(x, rowPos.y + (ImGui::GetTextLineHeight() - ImGui::GetFontSize()) * 0.5f + S(1)),
+                            Theme::Col(Theme::P.textDim), cat, nullptr, catW, Theme::Small);
+                ImGui::PopFont();
+                ImGui::PopID();
+            }
+        }
+        if (rows.empty()) ImGui::TextDisabled("%s", category == 1 && favs.empty() ? T("No favorites yet - click a star to add one.") : T("No vehicles match."));
+    }
+    UI::EndChild();
+    if (toggleFav >= 0) {
+        std::string m = Game::kVehicles[toggleFav].model;
+        auto it = std::find(favs.begin(), favs.end(), m);
+        if (it == favs.end()) favs.push_back(m); else favs.erase(it);
+    }
+    ImGui::BeginDisabled(selected < 0);
+    char btn[96];
+    snprintf(btn, sizeof(btn), "%s###spawnbtn", selected >= 0 ? Game::kVehicles[selected].name : T("Pick a vehicle"));
+    if (UI::Button(selected >= 0 ? btn : T("Pick a vehicle"), ImVec2(-1, 0), UI::Primary) && selected >= 0) Spawn(Game::kVehicles[selected]);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", T("Spawn the selected vehicle (or double-click it in the list)."));
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+static bool g_cfgDirty = true, g_resetLayout = false;
+static std::string g_cfgSelected;
+
+static void ConfigSection()
+{
+    SectionTitle(T("Settings files"));
+    if (UI::Checkbox(T("Save settings automatically"), &Config::AutoSaveEnabled())) Config::SaveMeta();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", T("Saves when you close the menu."));
+    if (UI::Checkbox(T("Use multiple configs"), &Config::MultiEnabled())) Config::SaveMeta();
+    if (!Config::MultiEnabled()) {
+        if (Config::AutoSaveEnabled()) ImGui::TextDisabled("%s", T("Your settings save automatically when you close the menu."));
+        else {
+            if (UI::Button(T("Save settings"), ImVec2(-1, 0))) { Config::SaveDefault(); Notify("%s", T("Settings saved")); }
+            ImGui::TextDisabled("%s", T("Changes are lost when you quit unless you save them."));
+        }
+        return;
+    }
+    static char name[48] = "";
+    std::string& selected = g_cfgSelected;
+    bool& dirty = g_cfgDirty;
+    static std::vector<std::string> list;
+    if (dirty) { list = Config::List(); dirty = false; }
+
+    ImGui::SetNextItemWidth(-ImGui::CalcTextSize(T("Save")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
+    UI::InputTextWithHint("##cfgname", T("New config name"), name, sizeof(name));
+    ImGui::SameLine();
+    if (UI::Button(T("Save"))) {
+        std::string n = Config::Sanitize(name);
+        if (n.empty()) Notify("%s", T("Type a name first"));
+        else if (Config::Save(n)) { Notify(T("Saved '%s'"), n.c_str()); selected = n; name[0] = 0; dirty = true; }
+    }
+    float h = ImGui::GetTextLineHeightWithSpacing() * 6;
+    auto load = [](const std::string& n) { if (Config::Load(n)) Notify(T("Loaded '%s'"), n.c_str()); };
+    if (UI::BeginChild("##cfglist", ImVec2(0, h), ImGuiChildFlags_Borders)) {
+        for (const std::string& n : list) {
+            ImGui::PushID(n.c_str());
+            if (UI::Selectable(n.c_str(), selected == n, ImGuiSelectableFlags_AllowDoubleClick)) {
+                selected = n;
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) load(n);
+            }
+            bool isAuto = Config::Autoload() == n;
+            if (isAuto || Config::Current() == n) {
+                const char* tag = isAuto ? T("AUTOLOAD") : T("loaded");
+                float w = ImGui::CalcTextSize(tag).x;
+                ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - w - 4);
+                ImGui::TextColored(isAuto ? Theme::P.accent : ImVec4(0.55f, 0.58f, 0.62f, 1), "%s", tag);
+            }
+            ImGui::PopID();
+        }
+        if (list.empty()) ImGui::TextDisabled("%s", T("No configs yet."));
+    }
+    UI::EndChild();
+    bool has = !selected.empty();
+    ImGui::BeginDisabled(!has);
+    float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3) / 4;
+    if (UI::Button(T("Load"), ImVec2(w, 0))) load(selected);
+    ImGui::SameLine();
+    if (UI::Button(T("Overwrite"), ImVec2(w, 0))) { if (Config::Save(selected)) Notify(T("Saved '%s'"), selected.c_str()); }
+    ImGui::SameLine();
+    bool isAuto = has && Config::Autoload() == selected;
+    if (UI::Button(isAuto ? T("No autoload") : T("Autoload"), ImVec2(w, 0))) Config::SetAutoload(isAuto ? "" : selected);
+    ImGui::SameLine();
+    if (UI::Button(T("Delete"), ImVec2(-1, 0))) { if (Config::Delete(selected)) { selected.clear(); dirty = true; } }
+    ImGui::EndDisabled();
+}
+
+// Accent presets as round swatches; the chosen one gets a ring and a check mark.
+static void AccentPicker()
+{
+    using namespace Theme;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Accent colour"));
+    float d = ImGui::GetFrameHeight();
+    for (int i = 0; i < PresetCount(); ++i) {
+        ImGui::SameLine(0, i ? S(10) : S(16));
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##accent", ImVec2(d, d))) g_toggles.accent = i;
+        bool hov = ImGui::IsItemHovered();
+        ImGui::PopID();
+        if (hov) ImGui::SetTooltip("%s", T(PresetAt(i).name));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 c(p.x + d * 0.5f, p.y + d * 0.5f);
+        bool cur = g_toggles.accent == i;
+        if (cur || hov) dl->AddCircle(c, d * 0.5f, Col(cur ? P.text : P.textDim), 24, S(1.5f));
+        dl->AddCircleFilled(c, d * 0.36f, Col(PresetAt(i).colour), 24);
+        if (cur) Icons::Draw(dl, Icons::Check, c, d * 0.36f, IM_COL32(16, 18, 22, 230));
+    }
+    ImGui::SameLine(0, S(14));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s", T(PresetAt(g_toggles.accent).name));
+}
+
+static void TabSettings()
+{
+    if (!UI::BeginChild("##setscroll")) { UI::EndChild(); return; }
+    ConfigSection();
+
+    SectionTitle(T("Interface"));
+    const char* langs[] = { "English", "Polski" };
+    ImGui::SetNextItemWidth(-1);
+    UI::Combo("##lang", &g_toggles.language, langs, 2);
+    UI::Register(T("Language"));
+    SliderF("##scale", &g_toggles.textScale, 0.7f, 2.0f, T("Text scale %.2f"));
+    SliderF("##alpha", &g_toggles.opacity, 0.4f, 1.0f, T("Opacity %.2f"));
+    AccentPicker();
+    UI::Register(T("Accent colour"));
+    if (ImGui::BeginTable("##look", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Animations"), &g_toggles.animations, T("Smooth movement for switches, pages and the menu itself."));
+        ImGui::TableNextColumn(); Toggle(T("Frosted glass"), &g_toggles.blur, T("Blurs the game behind the menu. Turn it off if the menu costs you frames."));
+        ImGui::EndTable();
+    }
+
+    SectionTitle(T("Keys"));
+    Keybind(T("Open menu"), &g_toggles.menuKey);
+
+    SectionTitle(T("Reset"));
+    if (UI::Button(T("Reset to defaults"), ImVec2(HalfWidth(), 0))) ImGui::OpenPopup("###resetconfirm");
+    ImGui::SameLine();
+    if (UI::Button(T("Clear everything"), ImVec2(-1, 0))) ImGui::OpenPopup("###clearconfirm");
+
+    auto confirm = [](const char* id, const char* heading, const char* question, const char* detail, const char* action, auto run) {
+        char title[96];
+        snprintf(title, sizeof(title), "%s###%s", heading, id);
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) return;
+        ImGui::TextUnformatted(question);
+        ImGui::TextDisabled("%s", detail);
+        ImGui::Spacing();
+        float w = std::max(ImGui::GetFontSize() * 8, std::max(ImGui::CalcTextSize(action).x, ImGui::CalcTextSize(T("Cancel")).x) + S(28));
+        if (UI::Button(action, ImVec2(w, 0))) { run(); ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (UI::Button(T("Cancel"), ImVec2(w, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    };
+    confirm("resetconfirm", T("Reset to defaults"), T("Turn every option back to its default?"),
+            T("Your saved configs, favorites and language stay."), T("Reset"), [] {
+        Config::ResetOptions();
+        Notify("%s", T("Settings reset to defaults"));
+    });
+    confirm("clearconfirm", T("Clear everything"), T("Put RiffedMenu IV back as if it was just installed?"),
+            T("This deletes all your settings, favorites and saved configs. It can't be undone."), T("Clear everything"), [] {
+        Config::FactoryReset();
+        g_cfgDirty = true;
+        g_cfgSelected.clear();
+        g_resetLayout = true;
+        Notify("%s", T("Everything cleared"));
+    });
+
+    SectionTitle(T("Diagnostics"));
+    ImGui::Text(T("ScriptHook: %s"), SH::Loaded() ? (g_live.scriptHook ? T("running") : T("waiting for the game")) : T("not available"));
+    ImGui::Text(T("In game: %s"), g_live.inGame ? T("yes") : T("no"));
+    ImGui::Text(T("Game ticks: %u"), g_live.ticks);
+    ImGui::Text(T("FPS: %.0f"), ImGui::GetIO().Framerate);
+    ImGui::TextWrapped(T("Log: %sRiffedMenuIV.log"), GameDir().c_str());
+    UI::EndChild();
+}
+
+// ---------------------------------------------------------------------------
+// Menu shell: frosted panel, sidebar, header with search, animated pages.
+// ---------------------------------------------------------------------------
+bool Menu::IsOpen() { return g_open; }
+void Menu::Toggle() { g_open = !g_open; Log("Menu %s", g_open ? "opened" : "closed"); }
+
+struct Page { const char* name; Icons::Id icon; void (*draw)(); bool needsGame; };
+static const Page kPages[] = {
+    { "Player",   Icons::Player,   TabPlayer,   true },
+    { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
+    { "Settings", Icons::Settings, TabSettings, false },
+};
+static const int kPageCount = IM_ARRAYSIZE(kPages);
+
+static int   g_page = 0;
+static float g_pageAnim = 1.0f;
+static char  g_search[64] = "";
+static int   g_indexLang = -1;
+static bool  g_homeValid = false;
+static ImVec2 g_home;
+
+static void GoTo(int page)
+{
+    if (page == g_page) return;
+    g_page = page;
+    g_pageAnim = 0.0f;
+}
+
+// Runs every page once, invisibly, so the search can find options on pages that aren't open.
+static void BuildIndex()
+{
+    UI::ClearIndex();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(S(720), S(900)));
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.0f);
+    ImGuiWindowFlags f = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                         ImGuiWindowFlags_NoBackground;
+    if (ImGui::Begin("##riffed_index", nullptr, f)) {
+        for (int i = 0; i < kPageCount; ++i) {
+            UI::IndexBegin(i);
+            ImGui::PushID(i);
+            if (UI::BeginChild("##ip", ImVec2(S(700), S(4000)))) kPages[i].draw();
+            UI::EndChild();
+            ImGui::PopID();
+            UI::IndexEnd();
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    g_indexLang = g_toggles.language;
+}
+
+static void DrawSearchResults()
+{
+    using namespace Theme;
+    std::vector<const UI::Entry*> hits;
+    for (const UI::Entry& e : UI::Index())
+        if (ContainsI(e.label.c_str(), g_search) || ContainsI(e.section.c_str(), g_search)) hits.push_back(&e);
+    std::stable_sort(hits.begin(), hits.end(), [](const UI::Entry* a, const UI::Entry* b) { return a->page < b->page; });
+    if (hits.empty()) { ImGui::TextDisabled("%s", T("No matches")); return; }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    int lastPage = -1;
+    for (size_t i = 0; i < hits.size() && i < 200; ++i) {
+        const UI::Entry& e = *hits[i];
+        if (e.page != lastPage) {
+            lastPage = e.page;
+            ImGui::Dummy(ImVec2(0, S(4)));
+            ImVec2 p = ImGui::GetCursorScreenPos();
+            Icons::Draw(dl, kPages[e.page].icon, ImVec2(p.x + S(9), p.y + S(9)), S(16), Col(P.accent));
+            ImGui::PushFont(Heading);
+            dl->AddText(ImVec2(p.x + S(26), p.y), Col(P.accent), Upper(T(kPages[e.page].name)));
+            ImGui::Dummy(ImVec2(0, ImGui::GetFontSize()));
+            ImGui::PopFont();
+        }
+        ImGui::PushID((int)i);
+        float w = ImGui::GetContentRegionAvail().x, h = S(36);
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##hit", ImVec2(w, h))) {
+            GoTo(e.page);
+            UI::FocusOn(e.page, e.label);
+            g_search[0] = 0;
+        }
+        float hv = UI::Anim(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f);
+        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), Col(Mix(P.card, Alpha(P.accent, 0.16f), hv)), S(9));
+        float labelW = e.section.empty() ? w - S(28) : (w - S(28)) * 0.58f;
+        float ty = p.y + (h - ImGui::GetFontSize()) * 0.5f;
+        UI::TextFit(dl, ImVec2(p.x + S(14), ty), Col(P.text), e.label.c_str(), nullptr, labelW);
+        if (!e.section.empty()) {
+            ImGui::PushFont(Small);
+            float sw = w - S(28) - labelW - S(12);
+            float tw = std::min(ImGui::CalcTextSize(e.section.c_str()).x, sw);
+            UI::TextFit(dl, ImVec2(p.x + w - S(14) - tw, p.y + (h - ImGui::GetFontSize()) * 0.5f), Col(P.textMuted), e.section.c_str(), nullptr, sw);
+            ImGui::PopFont();
+        }
+        ImGui::PopID();
+    }
+}
+
+static float SidebarWidth()
+{
+    float w = 0;
+    for (const Page& p : kPages) w = std::max(w, ImGui::CalcTextSize(T(p.name)).x);
+    w += S(78);
+    ImGui::PushFont(Theme::Small);                     // room for the subtitle under the logo too
+    w = std::max(w, ImGui::CalcTextSize(T("GTA IV trainer")).x + S(44));
+    ImGui::PopFont();
+    ImGui::PushFont(Theme::Title);
+    w = std::max(w, ImGui::CalcTextSize("RiffedMenu IV").x + S(36));
+    ImGui::PopFont();
+    return std::clamp(w, S(176), S(260));
+}
+
+static void DrawPanel(ImDrawList* dl, ImVec2 a, ImVec2 b, float sideW)
+{
+    using namespace Theme;
+    const float R = S(18);
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    dl->PushClipRectFullScreen();
+    for (int i = 1; i <= 7; ++i) {                     // drop shadow, a little lower than the panel
+        float e = S(2.5f) * i;
+        dl->AddRect(ImVec2(a.x - e, a.y - e + S(8)), ImVec2(b.x + e, b.y + e + S(8)), Col(P.shadow, 0.07f * (8 - i) / 7.0f), R + e, 0, S(2.8f));
+    }
+    for (int i = 1; i <= 5; ++i) {                     // soft accent glow
+        float e = S(1.6f) * i;
+        dl->AddRect(ImVec2(a.x - e, a.y - e), ImVec2(b.x + e, b.y + e), Col(P.accent, 0.045f * (6 - i) / 5.0f), R + e, 0, S(2.0f));
+    }
+    Blur::Request();
+    float tint = g_toggles.opacity;
+    if (void* tex = Blur::Texture()) {
+        dl->AddImageRounded((ImTextureID)tex, a, b, ImVec2(a.x / ds.x, a.y / ds.y), ImVec2(b.x / ds.x, b.y / ds.y), Col(ImVec4(1, 1, 1, 1)), R);
+        tint *= 0.78f;                                 // let the frosted glass show through
+    }
+    dl->AddRectFilled(a, b, Col(P.panel, tint), R);
+    dl->AddRectFilled(a, ImVec2(a.x + sideW, b.y), Col(P.sidebar), R, ImDrawFlags_RoundCornersLeft);
+    dl->AddLine(ImVec2(a.x + sideW, a.y + S(16)), ImVec2(a.x + sideW, b.y - S(16)), Col(P.hairline), 1.0f);
+    dl->AddRect(a, b, Col(ImVec4(1, 1, 1, 0.09f)), R, 0, 1.0f);
+    dl->AddLine(ImVec2(a.x + R, a.y + 0.5f), ImVec2(b.x - R, a.y + 0.5f), Col(ImVec4(1, 1, 1, 0.10f)), 1.0f);
+    for (int i = 0; i < 3; ++i) {                      // resize grip
+        float o = S(6) + i * S(4);
+        dl->AddLine(ImVec2(b.x - o, b.y - S(5)), ImVec2(b.x - S(5), b.y - o), Col(P.textDim, 0.6f), 1.0f);
+    }
+    dl->PopClipRect();
+}
+
+static void DrawSidebar(ImDrawList* dl, ImVec2 a, ImVec2 b, float sideW)
+{
+    using namespace Theme;
+    ImGui::PushFont(Title);
+    UI::TextFit(dl, ImVec2(a.x + S(20), a.y + S(18)), Col(P.accent), "RiffedMenu IV", nullptr, sideW - S(32), Title);
+    float titleH = ImGui::GetFontSize();
+    ImGui::PopFont();
+    // Subtitle wraps onto a second line rather than being cut when the sidebar can't grow enough.
+    const char* sub = T("GTA IV trainer");
+    float wrapW = sideW - S(36);
+    ImVec2 subSize = Small->CalcTextSizeA(Small->FontSize, FLT_MAX, wrapW, sub);
+    dl->AddText(Small, Small->FontSize, ImVec2(a.x + S(21), a.y + S(18) + titleH), Col(P.textMuted), sub, nullptr, wrapW);
+
+    const float top = a.y + S(28) + titleH + subSize.y + S(14);
+    const float itemH = std::clamp((b.y - S(34) - top) / kPageCount - S(4), S(26), S(40));
+    static float indY = -1;
+    float wantY = top + g_page * (itemH + S(4));
+    if (indY < 0) indY = wantY;
+    UI::Ease(indY, wantY, 16.0f);
+    ImVec2 ia(a.x + S(10), indY), ib(a.x + sideW - S(10), indY + itemH);
+    dl->AddRectFilled(ia, ib, Col(P.accent, 0.15f), S(10));
+    dl->AddRectFilled(ImVec2(ia.x, ia.y + S(9)), ImVec2(ia.x + S(3), ib.y - S(9)), Col(P.accent), S(2));
+
+    for (int i = 0; i < kPageCount; ++i) {
+        ImVec2 p(a.x + S(10), top + i * (itemH + S(4)));
+        if (p.y + itemH > b.y - S(34)) break;
+        ImGui::SetCursorScreenPos(p);
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##nav", ImVec2(sideW - S(20), itemH))) { GoTo(i); g_search[0] = 0; }
+        bool hov = ImGui::IsItemHovered();
+        float hv = UI::Anim(ImGui::GetItemID(), hov ? 1.0f : 0.0f);
+        ImGui::PopID();
+        bool cur = i == g_page && !g_search[0];
+        if (!cur && hv > 0.01f) dl->AddRectFilled(p, ImVec2(p.x + sideW - S(20), p.y + itemH), Col(ImVec4(1, 1, 1, 0.045f * hv)), S(10));
+        ImVec4 col = cur ? P.accentHi : Mix(P.textMuted, P.text, hv);
+        Icons::Draw(dl, kPages[i].icon, ImVec2(p.x + S(22), p.y + itemH * 0.5f), S(18), Col(col));
+        const char* name = T(kPages[i].name);
+        float maxW = sideW - S(20) - S(50);
+        if (UI::TextFit(dl, ImVec2(p.x + S(42), p.y + (itemH - ImGui::GetFontSize()) * 0.5f), Col(cur ? P.text : col), name, nullptr, maxW) && hov)
+            ImGui::SetTooltip("%s", name);
+    }
+    ImGui::PushFont(Small);
+    char ver[32];
+    snprintf(ver, sizeof(ver), "v%s", RIFFED_VERSION);
+    dl->AddText(ImVec2(a.x + S(20), b.y - S(14) - ImGui::GetFontSize()), Col(P.textDim), ver);
+    ImGui::PopFont();
+}
+
+static void DrawMenu(float openT)
+{
+    using namespace Theme;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float ease = 1.0f - powf(1.0f - openT, 3.0f);
+    const float sideW = SidebarWidth();
+
+    if (g_search[0] && (UI::Index().empty() || g_indexLang != g_toggles.language)) BuildIndex();
+
+    ImGuiCond layoutCond = g_resetLayout ? ImGuiCond_Always : ImGuiCond_FirstUseEver;
+    ImVec2 defPos(vp->WorkPos.x + S(60), vp->WorkPos.y + S(60));
+    ImGui::SetNextWindowSize(ImVec2(S(860), S(640)), layoutCond);
+    if (g_resetLayout) { ImGui::SetNextWindowPos(defPos, ImGuiCond_Always); g_homeValid = false; }
+    g_resetLayout = false;
+    if (openT < 0.999f) {                            // slide in and out from a little lower
+        if (!g_homeValid) {
+            ImGuiWindow* w = ImGui::FindWindowByName("RiffedMenuIV");
+            g_home = w ? w->Pos : defPos;
+            g_homeValid = true;
+        }
+        ImGui::SetNextWindowPos(ImVec2(g_home.x, g_home.y + (1.0f - ease) * S(22)), ImGuiCond_Always);
+    } else {
+        g_homeValid = false;
+        ImGui::SetNextWindowPos(defPos, ImGuiCond_FirstUseEver);
+    }
+    ImGui::SetNextWindowSizeConstraints(ImVec2(sideW + S(460), S(520)), ImVec2(FLT_MAX, FLT_MAX));
+
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
+                             ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground;
+    if (!g_open) flags |= ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize;
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    bool visible = ImGui::Begin("RiffedMenuIV", nullptr, flags);
+    ImGui::PopStyleVar();
+    if (!visible) { ImGui::End(); ImGui::PopStyleVar(); return; }
+
+    ImGuiWindow* win = ImGui::GetCurrentWindow();
+    ImVec2 a = win->Pos, b(a.x + win->Size.x, a.y + win->Size.y);
+    ImDrawList* dl = win->DrawList;
+    DrawPanel(dl, a, b, sideW);
+    DrawSidebar(dl, a, b, sideW);
+
+    // Header: page title, status, search, close.
+    const float x0 = a.x + sideW + S(26), x1 = b.x - S(22);
+    const bool searching = g_search[0] != 0;
+    float closeW = S(30), searchW = std::clamp((x1 - x0) * 0.4f, S(170), S(300));
+    ImGui::SetCursorScreenPos(ImVec2(x1 - closeW, a.y + S(20)));
+    if (UI::IconButton("##close", Icons::Close, closeW)) { g_open = false; Config::AutoSave(); }
+    ImGui::SetCursorScreenPos(ImVec2(x1 - closeW - S(10) - searchW, a.y + S(20) + (closeW - ImGui::GetFrameHeight()) * 0.5f));
+    ImGui::SetNextItemWidth(searchW);
+    if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+    UI::SearchBox("##search", T("Search features"), g_search, sizeof(g_search));
+
+    float titleMaxW = x1 - closeW - S(24) - searchW - x0;
+    ImGui::PushFont(Title);
+    const char* title = searching ? T("Search") : T(kPages[g_page].name);
+    UI::TextFit(dl, ImVec2(x0, a.y + S(16)), Col(P.text), Upper(title), nullptr, titleMaxW, Title);
+    float titleH = ImGui::GetFontSize();
+    ImGui::PopFont();
+    ImGui::PushFont(Small);
+    const char* status = nullptr;
+    ImVec4 statusCol = P.warning;
+    if (!SH::Loaded()) { status = T("ScriptHook isn't running - game features are off. See the log."); statusCol = P.danger; }
+    else if (!g_live.inGame && kPages[g_page].needsGame && !searching) status = T("Load a save to use the trainer.");
+    if (status) UI::TextFit(dl, ImVec2(x0, a.y + S(16) + titleH), Col(statusCol), status, nullptr, x1 - x0, Small);
+    ImGui::PopFont();
+
+    // Page area
+    float top = a.y + S(16) + titleH + S(24);
+    ImGui::SetCursorScreenPos(ImVec2(x0 - S(6), top));
+    UI::Ease(g_pageAnim, 1.0f, 10.0f);
+    float pe = 1.0f - powf(1.0f - g_pageAnim, 3.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(6), S(4)));
+    if (UI::BeginChild("##page", ImVec2(b.x - x0 - S(10), b.y - top - S(16)), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (0.25f + 0.75f * pe));
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (1.0f - pe) * S(14));
+        if (searching) {
+            DrawSearchResults();
+        } else {
+            const Page& pg = kPages[g_page];
+            UI::SetPage(g_page);
+            ImGui::BeginDisabled(pg.needsGame && !g_live.inGame);
+            pg.draw();
+            ImGui::EndDisabled();
+            UI::CloseCards();
+        }
+        ImGui::PopStyleVar();
+    }
+    UI::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
+static void DrawCursor()
+{
+    using namespace Theme;
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.MousePos.x < 0) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImVec2 m = io.MousePos;
+    float k = S(1.0f);
+    if (ImGui::GetMouseCursor() == ImGuiMouseCursor_TextInput) {
+        float h = S(9);
+        dl->AddLine(ImVec2(m.x, m.y - h), ImVec2(m.x, m.y + h), IM_COL32(0, 0, 0, 200), S(3));
+        dl->AddLine(ImVec2(m.x, m.y - h), ImVec2(m.x, m.y + h), IM_COL32(255, 255, 255, 255), S(1.4f));
+        return;
+    }
+    ImVec2 pts[7] = { ImVec2(0, 0), ImVec2(0, 17), ImVec2(4.4f, 13.2f), ImVec2(7.3f, 19.6f), ImVec2(10.1f, 18.4f), ImVec2(7.3f, 12.1f), ImVec2(12.6f, 12.1f) };
+    for (ImVec2& p : pts) p = ImVec2(m.x + p.x * k, m.y + p.y * k);
+    ImVec2 sh[7];
+    for (int i = 0; i < 7; ++i) sh[i] = ImVec2(pts[i].x + S(1.5f), pts[i].y + S(2));
+    dl->AddConcavePolyFilled(sh, 7, IM_COL32(0, 0, 0, 90));
+    dl->AddConcavePolyFilled(pts, 7, ImGui::GetColorU32(P.text));
+    dl->AddPolyline(pts, 7, ImGui::GetColorU32(ImVec4(0.06f, 0.07f, 0.08f, 1)), ImDrawFlags_Closed, S(1.2f));
+    dl->AddCircleFilled(ImVec2(m.x + S(3), m.y + S(9)), S(1.6f), ImGui::GetColorU32(P.accent));
+}
+
+void Menu::Render(void*)
+{
+    g_live = Features::Live();
+    static float openT = 0.0f;
+    UI::Ease(openT, g_open ? 1.0f : 0.0f, g_open ? 11.0f : 15.0f);
+    if (openT > 0.003f) DrawMenu(openT);
+    DrawToasts();
+    if (g_open) DrawCursor();
+}
