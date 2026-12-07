@@ -973,6 +973,83 @@ void ChangeModel(const char* model)
 }
 
 namespace {
+// Weapons with their ammo, to give back after something took them (model change, arrest).
+struct HeldWeapons { int n = 0; int id[48]; unsigned ammo[48]; int current = 0; };
+
+HeldWeapons CaptureWeapons()
+{
+    HeldWeapons h;
+    int episode = NATIVE(int, GET_CURRENT_EPISODE);
+    for (int i = 0; i < kWeaponCount && h.n < 48; ++i) {
+        int w = kWeapons[i].id;
+        if (kWeapons[i].episode >= 0 && kWeapons[i].episode != episode) continue;
+        if (!NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, w)) continue;
+        unsigned ammo = 0;
+        NATIVE(void, GET_AMMO_IN_CHAR_WEAPON, g_ped, w, &ammo);
+        h.id[h.n] = w; h.ammo[h.n] = ammo; ++h.n;
+    }
+    NATIVE(void, GET_CURRENT_CHAR_WEAPON, g_ped, &h.current);
+    return h;
+}
+
+void RestoreWeapons(const HeldWeapons& h)
+{
+    for (int i = 0; i < h.n; ++i) NATIVE(void, GIVE_WEAPON_TO_CHAR, g_ped, h.id[i], std::max(h.ammo[i], 1u), false);
+    if (h.current > 0) NATIVE(void, SET_CURRENT_CHAR_WEAPON, g_ped, h.current, true);
+}
+
+int CountWeapons()
+{
+    int episode = NATIVE(int, GET_CURRENT_EPISODE), n = 0;
+    for (int i = 0; i < kWeaponCount; ++i)
+        if ((kWeapons[i].episode < 0 || kWeapons[i].episode == episode) && NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, kWeapons[i].id)) ++n;
+    return n;
+}
+
+// Keep weapons when busted. The game takes them when the player respawns at the police station
+// (on death it doesn't). Snapshot twice a second while playing; when an arrest starts
+// (IS_PLAYER_BEING_ARRESTED, or GET_TIME_SINCE_LAST_ARREST just reset - what main.sco checks)
+// the snapshot freezes, and once the player is back in control with no weapons it's given back.
+// Breaking free from the arrest with the weapons still there cancels it.
+void TickKeepWeapons(bool playing)
+{
+    static HeldWeapons snap;
+    static bool pending = false;
+    static DWORD since = 0, lastSnap = 0;
+    if (!g_toggles.keepWeaponsBusted) { pending = false; return; }
+    bool arresting = NATIVE(bool, IS_PLAYER_BEING_ARRESTED);
+    int sinceArrest = NATIVE(int, GET_TIME_SINCE_LAST_ARREST);
+    bool justArrested = sinceArrest != -1 && sinceArrest < 3000;
+    DWORD now = GetTickCount();
+
+    if (!pending && (arresting || justArrested) && snap.n > 0) {
+        pending = true;
+        since = now;
+        Log("Busted: keeping %d weapons", snap.n);
+    }
+    if (pending) {
+        if (!playing || arresting || NATIVE(bool, IS_CHAR_DEAD, g_ped)) return;
+        int have = CountWeapons();
+        if (have == 0) {
+            RestoreWeapons(snap);
+            pending = false;
+            Log("Busted: %d weapons given back", snap.n);
+            Features::NotifyPush(T("You kept your weapons"));
+        } else if (now - since > 3000 && (sinceArrest == -1 || sinceArrest > 15000)) {
+            pending = false;          // broke free: nothing was taken
+            Log("Busted: no arrest after all");
+        } else if (now - since > 120000) {
+            pending = false;
+            Log("Busted: gave up waiting (weapons never went)");
+        }
+        return;
+    }
+    if (playing && !arresting && now - lastSnap > 500) {
+        lastSnap = now;
+        snap = CaptureWeapons();
+    }
+}
+
 // Missions and cutscenes expect the main character's model: another one crashes the game when a
 // cutscene starts (seen with a random-character encounter as NOOSE). Swap back before that.
 void TickSafeModel()
@@ -1018,18 +1095,7 @@ void TickModel()
     g_model.force = false;
 
     // The new ped starts with nothing: remember weapons (with ammo), health and armour.
-    int episode = NATIVE(int, GET_CURRENT_EPISODE);
-    struct Held { int id; unsigned ammo; } held[48];
-    int heldN = 0, current = 0;
-    for (int i = 0; i < kWeaponCount && heldN < 48; ++i) {
-        int w = kWeapons[i].id;
-        if (kWeapons[i].episode >= 0 && kWeapons[i].episode != episode) continue;
-        if (!NATIVE(bool, HAS_CHAR_GOT_WEAPON, g_ped, w)) continue;
-        unsigned ammo = 0;
-        NATIVE(void, GET_AMMO_IN_CHAR_WEAPON, g_ped, w, &ammo);
-        held[heldN++] = { w, ammo };
-    }
-    NATIVE(void, GET_CURRENT_CHAR_WEAPON, g_ped, &current);
+    HeldWeapons held = CaptureWeapons();
     unsigned hp = 0, ar = 0;
     NATIVE(void, GET_CHAR_HEALTH, g_ped, &hp);
     NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
@@ -1047,13 +1113,12 @@ void TickModel()
         if (!RestorePlayerOutfit()) NATIVE(void, SET_PLAYERSETTINGS_MODEL_VARIATIONS_CHOICE, g_player);
     }
     else NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, g_ped);
-    for (int i = 0; i < heldN; ++i) NATIVE(void, GIVE_WEAPON_TO_CHAR, g_ped, held[i].id, std::max(held[i].ammo, 1u), false);
-    if (current > 0) NATIVE(void, SET_CURRENT_CHAR_WEAPON, g_ped, current, true);
+    RestoreWeapons(held);
     if (hp > 0) NATIVE(void, SET_CHAR_HEALTH, g_ped, hp);
     if (ar > 0) NATIVE(void, ADD_ARMOUR_TO_CHAR, g_ped, ar);
     g_godPed = true;              // god mode state belongs to the old ped: re-apply or clear on this one
     g_outfitDirty = true;
-    Log("Model: player is now %s (ped %d, %d weapons back)", g_model.name, g_ped, heldN);
+    Log("Model: player is now %s (ped %d, %d weapons back)", g_model.name, g_ped, held.n);
 }
 
 void ReadOutfit(LiveState::Component* comps, int* props, int* propCount)
@@ -1094,7 +1159,9 @@ void Tick()
 
     if (g_ped) {
         Features::RunQueued();
-        if (NATIVE(bool, IS_PLAYER_PLAYING, g_player)) {
+        bool playing = NATIVE(bool, IS_PLAYER_PLAYING, g_player);
+        TickKeepWeapons(playing);
+        if (playing) {
             TickPlayer();
             TickPlayerExtras();
             TickVehicle();

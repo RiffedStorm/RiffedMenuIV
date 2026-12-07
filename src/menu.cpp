@@ -532,6 +532,7 @@ static void TabWeapons()
 {
     SectionTitle(T("Ammo"));
     Toggle(T("Infinite ammo"), &g_toggles.infiniteAmmo, T("Keeps the magazine and the reserve of the weapon in your hands full - no reloading."));
+    Toggle(T("Keep weapons when busted"), &g_toggles.keepWeaponsBusted, T("The police don't take your weapons and ammo when you're arrested."));
     if (UI::Button(T("Refill ammo"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::RefillAmmo); Notify("%s", T("Ammo refilled")); }
     ImGui::SameLine();
     if (UI::Button(T("Remove all weapons"), ImVec2(-1, 0), UI::Danger)) { Features::Queue(Game::RemoveAllWeapons); Notify("%s", T("All weapons removed")); }

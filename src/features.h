@@ -30,6 +30,7 @@ struct Toggles {
     bool vehicleGod     = false;
     bool autoRepair     = false;
     bool spawnInside    = true;
+    bool keepWeaponsBusted = true; // give the weapons back after an arrest
     bool safeModel      = true;    // back to the main character when a mission or cutscene starts
     bool autoFlip       = false;
     std::vector<std::string> favorites;   // model names, in the user's order
