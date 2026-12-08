@@ -192,7 +192,13 @@ bool InstallKeyHooks()
     static bool tried = false;
     if (tried) return g_keyHooks;
     tried = true;
-    g_curThread = FindCurrentThreadGlobal();
+    // scrThread::Run swaps the current thread in: `mov esi,[cur]; mov eax,[edi+10]; push [edi+8]; mov [esp+30],esi; mov [cur],edi`.
+    // (The getter chain from HAS_DEATHARREST_EXECUTED didn't check out at runtime: something patches it.)
+    if (uint8_t* p = Mem::Find("current script thread", "8B 35 ? ? ? ? 8B 47 10 FF 77 08 89 74 24 30 89 3D")) {
+        void** g = *(void***)(p + 2);
+        if (Mem::Readable(g, 4) && *(void***)(p + 18) == g) g_curThread = g;
+    }
+    if (!g_curThread) g_curThread = FindCurrentThreadGlobal();
     if (!g_curThread) { Log("Mission pass: current script thread not found, debug skip off"); return false; }
     g_keyHooks = CoreHook::AddAt("debug key S (pressed)", SH::Resolve("IS_KEYBOARD_KEY_PRESSED"), (void*)&KeyPressedHook, (void**)&g_keyPressed) &&
                  CoreHook::AddAt("debug key S (just pressed)", SH::Resolve("IS_KEYBOARD_KEY_JUST_PRESSED"), (void*)&KeyJustHook, (void**)&g_keyJust);
