@@ -97,20 +97,10 @@ void*             g_doAccuracyAt = nullptr;
 bool              g_ownMinHook = false;       // dev build: this core's own MinHook copy
 std::atomic<void*> g_playerPtr{ nullptr };    // the player's CPed, refreshed by the script tick
 std::atomic<bool>  g_noSpread{ false };
-// The player's latest shot (aim line before spread), for the aimbot to learn where the reticle points.
-float g_shotStart[3], g_shotEnd[3];
-std::atomic<uint32_t> g_shotSeq{ 0 };
 
 void __fastcall DoAccuracyHook(void* weapon, void*, void* ped, float* start, float* end)
 {
-    if (ped && ped == g_playerPtr.load(std::memory_order_relaxed)) {
-        uint32_t s = g_shotSeq.load(std::memory_order_relaxed);
-        g_shotSeq.store(s | 1, std::memory_order_release);      // odd: being written
-        memcpy(g_shotStart, start, 12);
-        memcpy(g_shotEnd, end, 12);
-        g_shotSeq.store(s + 2 - (s & 1), std::memory_order_release);
-        if (g_noSpread.load(std::memory_order_relaxed)) return;
-    }
+    if (ped && g_noSpread.load(std::memory_order_relaxed) && ped == g_playerPtr.load(std::memory_order_relaxed)) return;
     g_doAccuracy(weapon, ped, start, end);
 }
 
@@ -143,7 +133,7 @@ void TickWeaponTuning()
     static bool loggedBad = false;
     if (int me = PlayerPed()) g_playerPtr.store(Mem::FromHandle(Mem::PedPool(), me), std::memory_order_relaxed);
     else g_playerPtr.store(nullptr, std::memory_order_relaxed);
-    if (g_toggles.perfectAim || g_toggles.aimbot) InstallAccuracyHook();
+    if (g_toggles.perfectAim) InstallAccuracyHook();
     if (g_noSpread.exchange(g_toggles.perfectAim) != g_toggles.perfectAim)
         Log("Weapon tuning: player spread %s%s", g_toggles.perfectAim ? "off" : "back on", g_doAccuracyAt ? "" : " (hook missing)");
     DWORD now = GetTickCount();
@@ -186,19 +176,6 @@ void TickWeaponTuning()
         }
     }
     if (changed) Log("Weapon tuning: %d weapons updated", changed);
-}
-
-void ShotHookWanted() { InstallAccuracyHook(); }
-
-bool LastPlayerShot(float* start, float* end, uint32_t* seq)
-{
-    uint32_t a = g_shotSeq.load(std::memory_order_acquire);
-    if (!a || (a & 1)) return false;
-    memcpy(start, g_shotStart, 12);
-    memcpy(end, g_shotEnd, 12);
-    if (g_shotSeq.load(std::memory_order_acquire) != a) return false;
-    *seq = a;
-    return true;
 }
 
 void RestoreWeaponTuning()

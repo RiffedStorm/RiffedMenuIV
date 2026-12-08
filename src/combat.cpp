@@ -194,10 +194,18 @@ void LoadCalibration()
 {
     g_loaded = true;
     unsigned vt = 0; int hp, ho, hr, pp, po, pr;
-    // Built in: the Complete Edition's aiming camera (vtable +A9B4A8) keeps pitch at +0x304 and heading
-    // at +0x308, in radians (found by the nudge test, 2026-12-08). The setup only runs for other versions.
-    const char* cal = g_toggles.aimCal[0] ? g_toggles.aimCal : "A9B4A8|-1,776,0|-1,772,0";
+    // Built in: the Complete Edition's aiming camera (CCamAimWeapon, vtable +A9B4A8). AimFree
+    // (0xA23BE0) adds the mouse to heading +0x21C and pitch +0x218 (radians, world, same convention as
+    // ours) and builds the aim direction from them every frame (0x8D4E60). +0x304/+0x308, found by the
+    // nudge test, only steer the zoom-in blend - the lock was lost once fully aimed.
+    const char* kBuiltIn = "A9B4A8|-1,540,0|-1,536,0";
+    const char* cal = g_toggles.aimCal[0] ? g_toggles.aimCal : kBuiltIn;
     if (sscanf(cal, "%X|%d,%d,%d|%d,%d,%d", &vt, &hp, &ho, &hr, &pp, &po, &pr) != 7 || !vt) return;
+    if (vt == 0xA9B4A8 && cal != kBuiltIn) {      // an older saved setup for this camera: the built-in one is right
+        g_toggles.aimCal[0] = 0;
+        cal = kBuiltIn;
+        sscanf(cal, "%X|%d,%d,%d|%d,%d,%d", &vt, &hp, &ho, &hr, &pp, &po, &pr);
+    }
     if (!g_toggles.aimCal[0]) {
         g_head = { true, vt, { (int16_t)hp, (int16_t)ho }, hr };
         g_pitch = { true, vt, { (int16_t)pp, (int16_t)po }, pr };
@@ -447,43 +455,13 @@ void MeasureOffsets(Steering& st, const View& v, uint8_t* cam)
     }
 }
 
-// The reticle isn't in the middle of the screen (it sits right of and above the centre), and shots go
-// where the reticle points. Its direction relative to the camera's, in heading/pitch: learned from the
-// player's shots (their aim line before spread, from the spread hook). The default is a guess from a
-// 2026-12-08 screenshot; the first shot replaces it.
-float g_reticle[2] = { -0.07f, 0.02f };
-bool  g_reticleLearned = false;
-
-void LearnReticle(const View& v)
-{
-    static uint32_t lastSeq = 0;
-    float s[3], e[3]; uint32_t seq = 0;
-    if (!LastPlayerShot(s, e, &seq) || seq == lastSeq) return;
-    lastSeq = seq;
-    float d[3] = { e[0] - v.pos[0], e[1] - v.pos[1], e[2] - v.pos[2] };
-    float len = sqrtf(Dot(d, d));
-    if (len < 3.0f) return;
-    float dh = Wrap(atan2f(-d[0], d[1]) - v.heading, kTwoPi), dp = atan2f(d[2], sqrtf(d[0] * d[0] + d[1] * d[1])) - v.pitch;
-    if (fabsf(dh) > 0.3f || fabsf(dp) > 0.3f) return;       // not this camera's shot line
-    float a = g_reticleLearned ? 0.3f : 1.0f;
-    g_reticle[0] += (dh - g_reticle[0]) * a;
-    g_reticle[1] += (dp - g_reticle[1]) * a;
-    static int logged = 0;
-    if (!g_reticleLearned || logged < 5) {
-        ++logged;
-        Log("Aimbot: reticle is %.2f degrees %s and %.2f degrees %s of the screen centre (shot to %.0f m)", fabsf(dh) * kDeg, dh < 0 ? "right" : "left",
-            fabsf(dp) * kDeg, dp > 0 ? "above" : "below", len);
-    }
-    g_reticleLearned = true;
-}
-
-// Turns one camera so the reticle points at a world point. Returns the wanted camera angles (for the log).
+// Turns one camera towards a world point (the reticle is the screen centre). Returns the wanted angles (for the log).
 void SteerCam(uint8_t* cam, const View& camView, const float* pt, float rate, float* outWant)
 {
     Steering& st = g_steer[cam];
     if (g_frame - st.wrote > 2) MeasureOffsets(st, camView, cam);
     float dx = pt[0] - camView.pos[0], dy = pt[1] - camView.pos[1], dz = pt[2] - camView.pos[2];
-    float want[2] = { atan2f(-dx, dy) - g_reticle[0], atan2f(dz, sqrtf(dx * dx + dy * dy)) - g_reticle[1] };
+    float want[2] = { atan2f(-dx, dy), atan2f(dz, sqrtf(dx * dx + dy * dy)) };
     float view[2] = { camView.heading, camView.pitch };
     const Found* fs[2] = { &g_head, &g_pitch };
     for (int i = 0; i < 2; ++i) {
@@ -611,7 +589,6 @@ void Tick()
     if (!g_toggles.aimbot) return;
     int me = PlayerPed();
     if (!me || PlayerVehicle() || !Mem::CamPool() || !Mem::PedPool()) return;
-    ShotHookWanted();
     if (g_state == kCalNone) { g_state = kCalSearching; g_searchSince = GetTickCount(); Log("Aimbot: looking for the camera's angles - aim around for a few seconds"); }
 
     int weapon = 0;
@@ -637,7 +614,6 @@ void Tick()
     // game camera's position, and the same angle from another spot points elsewhere (the lock was
     // only right during the zoom-in).
     View av = AimCamView(v, cam);
-    LearnReticle(av);
 
     if (g_state == kCalSearching) { Calibrate(v, cam, std::min(Mem::CamPool()->itemSize, 0x800)); return; }
     if (g_state != kCalReady) return;
