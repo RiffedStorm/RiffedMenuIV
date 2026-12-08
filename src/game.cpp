@@ -1217,6 +1217,184 @@ void ReadOutfit(LiveState::Component* comps, int* props, int* propCount)
 }
 }
 
+namespace {
+// ---------------------------------------------------------------------------
+// Bodyguards
+// ---------------------------------------------------------------------------
+struct Guard { int ped; int blip; };
+Guard    g_guards[kMaxBodyguards];
+int      g_guardCount = 0;
+int      g_guardPending = 0;        // waiting for the model
+uint32_t g_guardModel = 0;
+int      g_guardWeapon = 15;
+DWORD    g_guardSince = 0;
+int      g_guardGodOn = -1;         // invincibility last applied (-1: apply again)
+
+int PlayerGroup() { int g = 0; NATIVE(void, GET_PLAYER_GROUP, g_player, &g); return g; }
+
+void ReleaseGuard(Guard& g, bool keepAlive)
+{
+    if (g.blip && NATIVE(bool, DOES_BLIP_EXIST, g.blip)) NATIVE(void, REMOVE_BLIP, g.blip);
+    g.blip = 0;
+    if (g.ped && NATIVE(bool, DOES_CHAR_EXIST, g.ped)) {
+        if (keepAlive) {
+            NATIVE(void, SET_CHAR_NEVER_LEAVES_GROUP, g.ped, false);
+            NATIVE(void, REMOVE_CHAR_FROM_GROUP, g.ped);
+            NATIVE(void, SET_CHAR_INVINCIBLE, g.ped, false);
+            NATIVE(void, SET_CHAR_PROOFS, g.ped, false, false, false, false, false);
+        }
+        NATIVE(void, MARK_CHAR_AS_NO_LONGER_NEEDED, &g.ped);
+    }
+    g.ped = 0;
+}
+
+void SpawnGuard()
+{
+    int i = g_guardCount;
+    float side = (i % 2 ? 1.5f : -1.5f) * (1 + i / 2);
+    float x, y, z;
+    NATIVE(void, GET_OFFSET_FROM_CHAR_IN_WORLD_COORDS, g_ped, side, -2.0f, 0.0f, &x, &y, &z);
+    int ped = 0;
+    NATIVE(void, CREATE_CHAR, 26, g_guardModel, x, y, z, &ped, true);
+    if (!ped || !NATIVE(bool, DOES_CHAR_EXIST, ped)) { Log("Bodyguard: CREATE_CHAR failed"); return; }
+    const SkinEntry* skin = SkinByHash(g_guardModel);
+    if (skin && skin->cat == 0) NATIVE(void, SET_CHAR_DEFAULT_COMPONENT_VARIATION, ped);   // story characters: their own look
+    else NATIVE(void, SET_CHAR_RANDOM_COMPONENT_VARIATION, ped);
+    float heading = 0;
+    NATIVE(void, GET_CHAR_HEADING, g_ped, &heading);
+    NATIVE(void, SET_CHAR_HEADING, ped, heading);
+    NATIVE(void, GIVE_WEAPON_TO_CHAR, ped, g_guardWeapon, 30000, false);
+    NATIVE(void, SET_CURRENT_CHAR_WEAPON, ped, g_guardWeapon, true);
+    // As dwayne_backup.sco sets up his crew.
+    static int combatDm = 0;
+    if (!combatDm) NATIVE(void, LOAD_COMBAT_DECISION_MAKER, 9, &combatDm);
+    if (combatDm) NATIVE(void, SET_COMBAT_DECISION_MAKER, ped, combatDm);
+    NATIVE(void, SET_LOAD_COLLISION_FOR_CHAR_FLAG, ped, true);
+    NATIVE(void, SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, ped, true);
+    NATIVE(void, SET_CHAR_RELATIONSHIP_GROUP, ped, 0);
+    NATIVE(void, SET_CHAR_RELATIONSHIP, ped, 0, 0);
+    NATIVE(void, SET_CHAR_WILL_USE_COVER, ped, true);
+    NATIVE(void, SET_CHAR_WILL_DO_DRIVEBYS, ped, true);
+    NATIVE(void, SET_CHAR_SUFFERS_CRITICAL_HITS, ped, false);
+    NATIVE(void, SET_CHAR_MAX_HEALTH, ped, 600);
+    NATIVE(void, SET_CHAR_HEALTH, ped, 600);
+    NATIVE(void, ADD_ARMOUR_TO_CHAR, ped, 100);
+    NATIVE(void, SET_CHAR_ACCURACY, ped, 75);
+    NATIVE(void, SET_CHAR_WILL_MOVE_WHEN_INJURED, ped, false);
+    NATIVE(void, SET_CHAR_CANT_BE_DRAGGED_OUT, ped, true);
+    int group = PlayerGroup();
+    NATIVE(void, SET_GROUP_MEMBER, group, ped);
+    NATIVE(void, SET_CHAR_NEVER_LEAVES_GROUP, ped, true);
+    NATIVE(void, SET_GROUP_SEPARATION_RANGE, group, 9999.0f);
+    int blip = 0;
+    NATIVE(void, ADD_BLIP_FOR_CHAR, ped, &blip);
+    if (blip) { NATIVE(void, SET_BLIP_AS_FRIENDLY, blip, true); NATIVE(void, CHANGE_BLIP_SCALE, blip, 0.6f); }
+    g_guards[g_guardCount++] = { ped, blip };
+    g_guardGodOn = -1;
+    Log("Bodyguard: ped %d spawned (model 0x%08X, weapon %d), %d now", ped, g_guardModel, g_guardWeapon, g_guardCount);
+}
+
+// Far behind (a teleport, a respawn): bring them back next to the player, or into a free seat.
+void CatchUp(Guard& g, int index)
+{
+    float gx, gy, gz, px, py, pz, d = 0;
+    NATIVE(void, GET_CHAR_COORDINATES, g.ped, &gx, &gy, &gz);
+    NATIVE(void, GET_CHAR_COORDINATES, g_ped, &px, &py, &pz);
+    NATIVE(void, GET_DISTANCE_BETWEEN_COORDS_3D, gx, gy, gz, px, py, pz, &d);
+    if (d < 120.0f) return;
+    if (g_veh) {
+        if (NATIVE(bool, IS_CHAR_IN_ANY_CAR, g.ped)) return;    // driving their own way to us
+        unsigned seats = 0;
+        NATIVE(void, GET_MAXIMUM_NUMBER_OF_PASSENGERS, g_veh, &seats);
+        for (unsigned s = 0; s < seats; ++s)
+            if (NATIVE(bool, IS_CAR_PASSENGER_SEAT_FREE, g_veh, s)) { NATIVE(void, WARP_CHAR_INTO_CAR_AS_PASSENGER, g.ped, g_veh, s); return; }
+        return;
+    }
+    float side = (index % 2 ? 1.5f : -1.5f) * (1 + index / 2), x, y, z;
+    NATIVE(void, GET_OFFSET_FROM_CHAR_IN_WORLD_COORDS, g_ped, side, -2.0f, 0.0f, &x, &y, &z);
+    NATIVE(void, SET_CHAR_COORDINATES, g.ped, x, y, z);
+}
+
+void TickBodyguards()
+{
+    // Drop the dead and the gone.
+    for (int i = 0; i < g_guardCount;) {
+        Guard& g = g_guards[i];
+        if (!NATIVE(bool, DOES_CHAR_EXIST, g.ped) || NATIVE(bool, IS_CHAR_DEAD, g.ped)) {
+            Log("Bodyguard: ped %d is gone", g.ped);
+            ReleaseGuard(g, false);
+            g_guards[i] = g_guards[--g_guardCount];
+        } else ++i;
+    }
+    if (g_guardCount == 0 && g_guardPending == 0) return;
+
+    // Missions set up their own people and may not expect ours.
+    static DWORD lastMission = 0;
+    if (GetTickCount() - lastMission > 500) {
+        lastMission = GetTickCount();
+        if (g_guardCount && NATIVE(bool, GET_MISSION_FLAG)) {
+            DismissBodyguards();
+            Features::NotifyPush(T("Bodyguards dismissed for the mission"));
+            return;
+        }
+    }
+
+    if (g_guardPending > 0) {
+        if (NATIVE(bool, HAS_MODEL_LOADED, g_guardModel)) {
+            if (g_guardCount < kMaxBodyguards) SpawnGuard();
+            if (--g_guardPending == 0 || g_guardCount >= kMaxBodyguards) { g_guardPending = 0; NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_guardModel); }
+        } else if (GetTickCount() - g_guardSince > 8000) {
+            Log("Bodyguard: model 0x%08X did not load in time", g_guardModel);
+            Features::NotifyPush(T("The character took too long to load - try again"));
+            g_guardPending = 0;
+            NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_guardModel);
+        } else NATIVE(void, REQUEST_MODEL, g_guardModel);
+    }
+
+    int god = g_toggles.guardGod ? 1 : 0;
+    if (god != g_guardGodOn) {
+        g_guardGodOn = god;
+        for (int i = 0; i < g_guardCount; ++i) {
+            NATIVE(void, SET_CHAR_INVINCIBLE, g_guards[i].ped, god != 0);
+            NATIVE(void, SET_CHAR_PROOFS, g_guards[i].ped, god != 0, god != 0, god != 0, god != 0, god != 0);
+        }
+    }
+
+    static DWORD lastCatchUp = 0;
+    if (GetTickCount() - lastCatchUp > 1000) {
+        lastCatchUp = GetTickCount();
+        for (int i = 0; i < g_guardCount; ++i) CatchUp(g_guards[i], i);
+    }
+}
+}
+
+void AddBodyguard(uint32_t model, int weapon)
+{
+    if (!g_ped) return;
+    if (g_guardCount + g_guardPending >= kMaxBodyguards) { Features::NotifyPush(T("You can't have more than 7 bodyguards")); return; }
+    if (!NATIVE(bool, IS_MODEL_IN_CDIMAGE, model)) {
+        Features::NotifyPush(T("That character isn't available in this episode"));
+        return;
+    }
+    if (g_guardPending && model != g_guardModel) { NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_guardModel); g_guardPending = 0; }
+    g_guardModel = model;
+    g_guardWeapon = weapon;
+    NATIVE(void, REQUEST_MODEL, model);
+    ++g_guardPending;
+    g_guardSince = GetTickCount();
+}
+
+void DismissBodyguards()
+{
+    for (int i = 0; i < g_guardCount; ++i) ReleaseGuard(g_guards[i], true);
+    if (g_guardCount) Log("Bodyguard: %d dismissed", g_guardCount);
+    g_guardCount = 0;
+    if (g_guardPending) { g_guardPending = 0; NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_guardModel); }
+    if (g_player >= 0) NATIVE(void, SET_GROUP_SEPARATION_RANGE, PlayerGroup(), 75.0f);   // the story's normal value
+}
+
+int BodyguardCount() { return g_guardCount + g_guardPending; }
+
 void Tick()
 {
     static unsigned ticks = 0;
@@ -1248,6 +1426,7 @@ void Tick()
             TickSafeModel();
             TickModel();
             TickTeleport();
+            TickBodyguards();
         }
         TickWorld(live);
 
@@ -1288,6 +1467,7 @@ void Tick()
         live.weapons = owned;
         live.pedModel = pedModel;
         live.islands = islands;
+        live.guards = BodyguardCount();
         memcpy(live.comps, comps, sizeof(comps));
         for (int a = 0; a < 2; ++a) { live.prop[a] = props[a]; live.propCount[a] = propCount[a]; }
         RefreshVehicle();

@@ -190,6 +190,52 @@ static LiveState g_live;
 // ---------------------------------------------------------------------------
 // Player
 // ---------------------------------------------------------------------------
+static void Bodyguards()
+{
+    SectionTitle(T("Bodyguards"));
+    // Who: the Outfit tab's characters for this episode. Weapon: guns only.
+    static std::vector<int> skins, weapons;
+    skins.clear(); weapons.clear();
+    for (int i = 0; i < Game::kSkinCount; ++i)
+        if (Game::kSkins[i].episode < 0 || Game::kSkins[i].episode == g_live.episode) skins.push_back(i);
+    for (int i = 0; i < Game::kWeaponCount; ++i) {
+        const Game::WeaponEntry& w = Game::kWeapons[i];
+        if (w.cat >= Game::kHandgun && w.cat <= Game::kHeavy && (w.episode < 0 || w.episode == g_live.episode)) weapons.push_back(i);
+    }
+    uint32_t model = g_toggles.guardModel ? (uint32_t)g_toggles.guardModel : Game::Hash("M_Y_Swat");
+    int skinSel = 0, weaponSel = 0;
+    for (int i = 0; i < (int)skins.size(); ++i) if (Game::Hash(Game::kSkins[skins[i]].model) == model) skinSel = i;
+    for (int i = 0; i < (int)weapons.size(); ++i) if (Game::kWeapons[weapons[i]].id == g_toggles.guardWeapon) weaponSel = i;
+    auto skinName = [](void*, int i) -> const char* { return T(Game::kSkins[skins[i]].name); };
+    auto weaponName = [](void*, int i) -> const char* { return T(Game::kWeapons[weapons[i]].name); };
+
+    ImGui::SetNextItemWidth(HalfWidth());
+    if (UI::Combo("##guardskin", &skinSel, skinName, nullptr, (int)skins.size(), 12) && !skins.empty())
+        g_toggles.guardModel = (int)Game::Hash(Game::kSkins[skins[skinSel]].model);
+    UI::Register(T("Bodyguard character"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1);
+    if (UI::Combo("##guardweapon", &weaponSel, weaponName, nullptr, (int)weapons.size(), 12) && !weapons.empty())
+        g_toggles.guardWeapon = Game::kWeapons[weapons[weaponSel]].id;
+    UI::Register(T("Bodyguard weapon"));
+
+    Toggle(T("Invincible bodyguards"), &g_toggles.guardGod, T("Your bodyguards can't be hurt."));
+
+    ImGui::BeginDisabled(!g_live.inGame || g_live.guards >= Game::kMaxBodyguards);
+    if (UI::Button(T("Add bodyguard"), ImVec2(HalfWidth(), 0))) {
+        uint32_t m = g_toggles.guardModel ? (uint32_t)g_toggles.guardModel : Game::Hash("M_Y_Swat");
+        int w = g_toggles.guardWeapon;
+        Features::Queue([m, w] { Game::AddBodyguard(m, w); });
+    }
+    UI::Hint(T("Spawns an armed bodyguard who follows you, gets in your car and fights for you. They leave when a mission starts."));
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(g_live.guards == 0);
+    if (UI::Button(T("Dismiss all"), ImVec2(-1, 0))) Features::Queue(Game::DismissBodyguards);
+    ImGui::EndDisabled();
+    ImGui::TextDisabled(T("Bodyguards: %d / %d"), g_live.guards, Game::kMaxBodyguards);
+}
+
 static void TabPlayer()
 {
     SectionTitle(T("Toggles"));
@@ -273,6 +319,8 @@ static void TabPlayer()
     Toggle(T("Freeze wanted level"), &g_toggles.freezeWanted, T("Your wanted level stays where it is: it can't rise or drop."));
     ImGui::EndDisabled();
     if (g_toggles.neverWanted) ImGui::TextDisabled("%s", T("Turn off Never wanted to change your wanted level."));
+
+    Bodyguards();
 }
 
 // ---------------------------------------------------------------------------

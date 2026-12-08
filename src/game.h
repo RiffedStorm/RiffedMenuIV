@@ -65,6 +65,12 @@ extern const int kSkinCount;
 void ChangeModel(const char* model);      // nullptr: back to the episode's own player (Niko, Johnny, Luis)
 const SkinEntry* SkinByHash(uint32_t hash);
 
+// Bodyguards: armed followers in the player's group (set up like Dwayne's backup in the story).
+constexpr int kMaxBodyguards = 7;
+void AddBodyguard(uint32_t model, int weapon);   // waits for the model over the next frames
+void DismissBodyguards();                         // they leave the group and walk off
+int  BodyguardCount();                            // alive + still loading
+
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
 const std::vector<CarColour>& CarPalette();

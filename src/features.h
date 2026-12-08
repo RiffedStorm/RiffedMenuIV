@@ -30,6 +30,9 @@ struct Toggles {
     float pedDensity     = 1.0f;
     float parkedDensity  = 1.0f;
     bool  noclip        = false;    // not saved: always starts off
+    int   guardModel    = 0;        // bodyguard ped model hash (as int); 0 = NOOSE officer
+    int   guardWeapon   = 15;       // bodyguard weapon id (carbine rifle)
+    bool  guardGod      = false;    // bodyguards can't be hurt
     float noclipSpeed   = 15.0f;    // m/s, Shift x4
 
     // Vehicle
@@ -98,6 +101,7 @@ struct LiveState {
     Component comps[11] = {};      // outfit, see Game::kComponentNames
     int      prop[2]      = { -1, -1 };   // hat, glasses: current index, -1 none
     int      propCount[2] = { -1, -1 };   // known number of props for this model, -1 not known yet
+    int      guards       = 0;     // bodyguards alive, plus ones still loading
 };
 
 extern Toggles g_toggles;
