@@ -149,6 +149,8 @@ const Pair kPolish[] = {
     { "Character", "Postać" },
     { "Keep weapons when busted", "Zachowaj broń po aresztowaniu" },
     { "The police don't take your weapons and ammo when you're arrested.", "Policja nie zabiera broni ani amunicji, gdy cię aresztuje." },
+    { "Boost key", "Klawisz przyspieszenia" },
+    { "Boost with a key (G by default, change it in Settings). Hold it for a steady boost.", "Przyspieszaj klawiszem (domyślnie G, zmienisz go w Ustawieniach). Przytrzymaj, aby przyspieszać bez przerwy." },
     { "Keep clean", "Zawsze czysty" }, { "The vehicle you're in never gets dirty.", "Pojazd, którym jedziesz, nigdy się nie brudzi." },
     { "Clean", "Umyj" }, { "Washes off dirt, like the car wash.", "Zmywa brud, jak myjnia." },
     { "Accent 1", "Akcent 1" }, { "Accent 2", "Akcent 2" },

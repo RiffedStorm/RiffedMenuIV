@@ -7,7 +7,7 @@ Press **F4** in game to open it.
 ## Features
 
 - **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip
-- **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost, all four paint colours
+- **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost (also from a key), all four paint colours
 - **Weapons:** every weapon of the episode you're playing, quick packs, infinite ammo, refill, remove all, keep your weapons when busted
 - **Outfit:** change each piece of clothing, hats and glasses, play as story characters, police, gangs and more (your own clothes come back when you switch back)
 - **Teleport:** to your map marker, to saved places, or to coordinates
@@ -47,7 +47,7 @@ Then start the game, load a save and press **F4**.
 |---|---|
 | F4 | Open or close the menu |
 | F5 | Noclip on or off |
-| G | Vehicle boost: tap for one, hold for a steady boost |
+| G | Vehicle boost: tap for one, hold for a steady boost (turn on "Boost key" in the Vehicle tab first) |
 | W A S D | Noclip: move where the camera looks |
 | Space / Ctrl | Noclip: up / down |
 | Shift | Noclip: faster |

@@ -29,7 +29,7 @@ std::vector<Entry>& Table()
     B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate); F("noclipSpeed", g.noclipSpeed);
     B("seatbelt", g.seatbelt); B("stayOnBike", g.stayOnBike); B("ignoredByAll", g.ignoredByAll);
     // Vehicle
-    B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);
+    B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("boostKeyOn", g.boostKeyOn); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);
     // World
     B("freezeTime", g.freezeTime); I("frozenHour", g.frozenHour); I("frozenMinute", g.frozenMinute);
     B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); B("aimSlowmo", g.aimSlowmo); F("aimSpeed", g.aimSpeed);

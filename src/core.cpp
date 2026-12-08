@@ -111,7 +111,7 @@ void PollToggleKey()
     static bool bWas = true;
     static DWORD bDownAt = 0, bLast = 0;
     int bk = g_toggles.boostKey;
-    bool b = bk && bk != g_toggles.menuKey && bk != nk && (GetAsyncKeyState(bk) & 0x8000) != 0;
+    bool b = g_toggles.boostKeyOn && bk && bk != g_toggles.menuKey && bk != nk && (GetAsyncKeyState(bk) & 0x8000) != 0;
     bool active = !Menu::IsOpen() && !g_toggles.noclip && GetForegroundWindow() == g_hwnd;
     DWORD now = GetTickCount();
     if (b && active) {

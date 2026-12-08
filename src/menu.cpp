@@ -340,6 +340,7 @@ static void TabVehicle()
         ImGui::TableNextColumn(); Toggle(T("Auto repair"), &g_toggles.autoRepair, T("Repairs the vehicle you're in as soon as it gets damaged."));
         ImGui::TableNextColumn(); Toggle(T("Auto flip"), &g_toggles.autoFlip, T("Puts the vehicle you're in back on its wheels when it lands on its roof."));
         ImGui::TableNextColumn(); Toggle(T("Keep clean"), &g_toggles.keepClean, T("The vehicle you're in never gets dirty."));
+        ImGui::TableNextColumn(); Toggle(T("Boost key"), &g_toggles.boostKeyOn, T("Boost with a key (G by default, change it in Settings). Hold it for a steady boost."));
         ImGui::EndTable();
     }
     ImGui::BeginDisabled(!g_live.inVehicle);
