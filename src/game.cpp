@@ -1662,6 +1662,7 @@ void Tick()
             TickDrunk();
             TickMission();
             Combat::Tick();
+            Esp::Tick();
         }
         TickWeaponTuning();
         TickWorld(live);

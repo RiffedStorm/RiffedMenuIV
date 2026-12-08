@@ -1184,6 +1184,25 @@ static void TabCombat()
         ImGui::EndTable();
     }
     UI::EndSub();
+
+    SectionTitle(T("ESP"));
+    Toggle(T("ESP"), &g_toggles.esp, T("Shows the people around you through walls: enemies red, police blue, partners green, everyone else white. Dimmer when you can't see them."));
+    UI::BeginSub(g_toggles.esp);
+    if (ImGui::BeginTable("##espwho", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Enemies"), &g_toggles.espEnemies, T("Mission enemies (red on the map) and anyone who hurt you."));
+        ImGui::TableNextColumn(); Toggle(T("Police"), &g_toggles.espCops, T("Police officers and NOOSE."));
+        ImGui::TableNextColumn(); Toggle(T("Everyone else"), &g_toggles.espOthers, T("People on the street."));
+        ImGui::TableNextColumn(); Toggle(T("Partners"), &g_toggles.espFriends, T("Mission partners, bodyguards and people following you."));
+        ImGui::TableNextColumn(); Toggle(T("Box corners"), &g_toggles.espBox, T("Corners of a box around each person."));
+        ImGui::TableNextColumn(); Toggle(T("Health bar"), &g_toggles.espHealth, T("A bar beside the box: green full, red nearly dead."));
+        ImGui::TableNextColumn(); Toggle(T("Distance"), &g_toggles.espDistance, T("How far away each person is, under the box."));
+        ImGui::TableNextColumn(); Toggle(T("Snap lines"), &g_toggles.espLines, T("Lines from the bottom of the screen to each person."));
+        ImGui::EndTable();
+    }
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##esprange", &g_toggles.espRange, 20.0f, 500.0f, T("ESP range %.0f m"));
+    UI::Register(T("ESP range"));
+    UI::EndSub();
 }
 
 // ---------------------------------------------------------------------------
@@ -1663,6 +1682,7 @@ void Menu::Render(void*)
     UpdateNotice();
     static float openT = 0.0f;
     UI::Ease(openT, g_open ? 1.0f : 0.0f, g_open ? 11.0f : 15.0f);
+    Game::Esp::Draw();
     DrawAimCircle();
     if (openT > 0.003f) DrawMenu(openT);
     DrawToasts();

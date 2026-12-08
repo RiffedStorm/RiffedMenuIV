@@ -247,6 +247,23 @@ bool TargetPoint(float* out)
     return g_pointSeq.load(std::memory_order_acquire) == a;
 }
 
+bool GameView(float* pos, float* fwd, float* fovDeg)
+{
+    int me = PlayerPed();
+    if (!me) return false;
+    View v = ReadView(me);
+    if (!v.ok) return false;
+    int cam = 0;
+    float fov = 0;
+    NATIVE(void, GET_GAME_CAM, &cam);
+    if (cam) NATIVE(void, GET_CAM_FOV, cam, &fov);
+    if (fov < 5.0f || fov > 150.0f) return false;
+    memcpy(pos, v.pos, 12);
+    memcpy(fwd, v.fwd, 12);
+    *fovDeg = fov;
+    return true;
+}
+
 Overlay GetOverlay()
 {
     Overlay o;

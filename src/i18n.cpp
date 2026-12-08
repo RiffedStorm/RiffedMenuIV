@@ -378,7 +378,16 @@ const Pair kPolish[] = {
     { "Not available: the game's weapon data wasn't found.", "Niedostępne: nie znaleziono danych broni w grze." },
 
     // Combat
-    { "Combat", "Walka" }, { "Silent aimbot", "Cichy aimbot" }, { "Show aim area", "Pokaż obszar celowania" },
+    { "Combat", "Walka" }, { "Silent aimbot", "Cichy aimbot" },
+    { "ESP", "ESP" },
+    { "Shows the people around you through walls: enemies red, police blue, partners green, everyone else white. Dimmer when you can't see them.", "Pokazuje ludzi wokół ciebie przez ściany: wrogów na czerwono, policję na niebiesko, partnerów na zielono, resztę na biało. Bledsze, gdy ich nie widzisz." },
+    { "People on the street.", "Ludzie na ulicy." },
+    { "Partners", "Partnerzy" }, { "Mission partners, bodyguards and people following you.", "Partnerzy z misji, ochroniarze i ludzie, którzy za tobą idą." },
+    { "Box corners", "Narożniki ramki" }, { "Corners of a box around each person.", "Narożniki ramki wokół każdej osoby." },
+    { "Health bar", "Pasek zdrowia" }, { "A bar beside the box: green full, red nearly dead.", "Pasek obok ramki: zielony pełny, czerwony prawie martwy." },
+    { "Distance", "Odległość" }, { "How far away each person is, under the box.", "Jak daleko jest każda osoba, pod ramką." },
+    { "Snap lines", "Linie" }, { "Lines from the bottom of the screen to each person.", "Linie od dołu ekranu do każdej osoby." },
+    { "ESP range %.0f m", "Zasięg ESP %.0f m" }, { "ESP range", "Zasięg ESP" }, { "Show aim area", "Pokaż obszar celowania" },
     { "Draws the aim area as a circle around the crosshair while you aim. It lights up when a target is in it.", "Rysuje obszar celowania jako okrąg wokół celownika, gdy celujesz. Podświetla się, gdy jest w nim cel." },
     { "While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), twoje strzały trafiają cel najbliżej celownika. Kamera zostaje tam, gdzie ją skierujesz." },
     { "Aim area %.0f degrees", "Obszar celowania %.0f stopni" }, { "Aim area", "Obszar celowania" },

@@ -49,6 +49,14 @@ bool TargetPoint(float* out);
 // For the aim area circle (render thread): aiming a gun right now, a target picked, the camera's FOV.
 struct Overlay { bool aiming = false; bool locked = false; float camFov = 0; };
 Overlay GetOverlay();
+// The rendered camera (script thread): position, unit forward vector, vertical field of view in degrees.
+bool GameView(float* pos, float* fwd, float* fovDeg);
+}
+
+// ESP: boxes, health and distance drawn over the characters around you (esp.cpp).
+namespace Esp {
+void Tick();            // script thread: collects who to draw and the camera
+void Draw();            // render thread
 }
 
 // Actions, called from queued lambdas (script thread).

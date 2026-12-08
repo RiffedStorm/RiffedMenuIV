@@ -60,6 +60,16 @@ struct Toggles {
     bool  aimOthers     = false;    // everyone else
     bool  aimVisible    = true;     // only targets you can see
     bool  aimCircle     = true;     // draw the aim area around the crosshair while aiming
+    bool  esp           = false;    // boxes over characters, through walls
+    bool  espEnemies    = true;
+    bool  espCops       = true;
+    bool  espOthers     = false;
+    bool  espFriends    = false;    // partners, bodyguards, your group
+    bool  espBox        = true;     // corner box
+    bool  espHealth     = true;
+    bool  espDistance   = true;
+    bool  espLines      = false;    // lines from the bottom of the screen
+    float espRange      = 150.0f;   // metres
 
     // Vehicle
     bool vehicleGod     = false;
