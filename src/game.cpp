@@ -1229,6 +1229,7 @@ uint32_t g_guardModel = 0;
 int      g_guardWeapon = 15;
 DWORD    g_guardSince = 0;
 int      g_guardGodOn = -1;         // invincibility last applied (-1: apply again)
+bool     g_guardsHateCops = false;  // set while the player is wanted
 
 int PlayerGroup() { int g = 0; NATIVE(void, GET_PLAYER_GROUP, g_player, &g); return g; }
 
@@ -1270,9 +1271,10 @@ void SpawnGuard()
     if (!combatDm) NATIVE(void, LOAD_COMBAT_DECISION_MAKER, 9, &combatDm);
     if (combatDm) NATIVE(void, SET_COMBAT_DECISION_MAKER, ped, combatDm);
     NATIVE(void, SET_LOAD_COLLISION_FOR_CHAR_FLAG, ped, true);
-    NATIVE(void, SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, ped, true);
+    NATIVE(void, SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, ped, false);   // in the group they must react (being shot, enemies)
     NATIVE(void, SET_CHAR_RELATIONSHIP_GROUP, ped, 0);
     NATIVE(void, SET_CHAR_RELATIONSHIP, ped, 0, 0);
+    if (g_guardsHateCops) NATIVE(void, SET_CHAR_RELATIONSHIP, ped, 5, 3);
     NATIVE(void, SET_CHAR_WILL_USE_COVER, ped, true);
     NATIVE(void, SET_CHAR_WILL_DO_DRIVEBYS, ped, true);
     NATIVE(void, SET_CHAR_SUFFERS_CRITICAL_HITS, ped, false);
@@ -1358,6 +1360,18 @@ void TickBodyguards()
             NATIVE(void, SET_CHAR_INVINCIBLE, g_guards[i].ped, god != 0);
             NATIVE(void, SET_CHAR_PROOFS, g_guards[i].ped, god != 0, god != 0, god != 0, god != 0, god != 0);
         }
+    }
+
+    // While wanted they fight the police, as the episodes' backup crews do (ability_backup.sco):
+    // relationship 5 (hate) with group 3 (cops); cleared again when the stars are gone.
+    bool wanted = NATIVE(bool, IS_WANTED_LEVEL_GREATER, g_player, 0);
+    if (wanted != g_guardsHateCops) {
+        g_guardsHateCops = wanted;
+        for (int i = 0; i < g_guardCount; ++i) {
+            if (wanted) NATIVE(void, SET_CHAR_RELATIONSHIP, g_guards[i].ped, 5, 3);
+            else { NATIVE(void, CLEAR_CHAR_RELATIONSHIP, g_guards[i].ped, 5, 3); NATIVE(void, CLEAR_CHAR_TASKS, g_guards[i].ped); }
+        }
+        Log("Bodyguard: %s the police", wanted ? "fighting" : "no longer fighting");
     }
 
     static DWORD lastCatchUp = 0;
