@@ -209,6 +209,35 @@ void TickPlayerExtras()
         NATIVE(void, SET_CHAR_CAN_BE_KNOCKED_OFF_BIKE, g_ped, !g_toggles.stayOnBike);
         bikeApplied = g_toggles.stayOnBike;
     }
+    static int reloadApplied = -1, drownApplied = -1;
+    if (reloadApplied != (int)g_toggles.fastReload || (flagsDue && g_toggles.fastReload)) {
+        NATIVE(void, SET_PLAYER_FAST_RELOAD, g_player, g_toggles.fastReload);
+        reloadApplied = g_toggles.fastReload;
+    }
+    if (drownApplied != (int)g_toggles.noDrown || (flagsDue && g_toggles.noDrown)) {
+        NATIVE(void, SET_CHAR_DROWNS_IN_WATER, g_ped, !g_toggles.noDrown);
+        NATIVE(void, SET_CHAR_DROWNS_IN_SINKING_VEHICLE, g_ped, !g_toggles.noDrown);
+        drownApplied = g_toggles.noDrown;
+    }
+    // No police: as TLAD billy5.sco turns them off. Only touched while on, or once when switched off
+    // (the story sets its own cap, which we must not overwrite at start-up).
+    static bool policeOff = false;
+    if (g_toggles.noPolice && (!policeOff || flagsDue)) {
+        if (!policeOff) SetWanted(0);
+        NATIVE(void, SET_MAX_WANTED_LEVEL, 0);
+        NATIVE(void, SET_CREATE_RANDOM_COPS, false);
+        policeOff = true;
+    } else if (!g_toggles.noPolice && policeOff) {
+        // Back to the cap the story would set: 6, or in GTA IV by the islands opened (main.sco).
+        int cap = 6;
+        if (NATIVE(int, GET_CURRENT_EPISODE) == 0) {
+            int islands = NATIVE(int, GET_INT_STAT, 363);
+            cap = islands >= 3 ? 6 : islands == 2 ? 5 : 4;
+        }
+        NATIVE(void, SET_MAX_WANTED_LEVEL, cap);
+        NATIVE(void, SET_CREATE_RANDOM_COPS, true);
+        policeOff = false;
+    }
     if (ignoreApplied != (int)g_toggles.ignoredByAll || (flagsDue && g_toggles.ignoredByAll)) {
         // SET_PLAYER_INVISIBLE_TO_AI did nothing (multiplayer); the story scripts use these.
         NATIVE(void, SET_EVERYONE_IGNORE_PLAYER, g_player, g_toggles.ignoredByAll);
@@ -413,6 +442,16 @@ void TickAutoFlip()
 
 void TickVehicle()
 {
+    // Watertight: on the car we're in; undone on a car we left or when switched off.
+    static int waterVeh = 0;
+    if (waterVeh && (waterVeh != g_veh || !g_toggles.watertight)) {
+        if (VehicleExists(waterVeh)) NATIVE(void, SET_CAR_WATERTIGHT, waterVeh, false);
+        waterVeh = 0;
+    }
+    if (g_veh && g_toggles.watertight && waterVeh != g_veh) {
+        NATIVE(void, SET_CAR_WATERTIGHT, g_veh, true);
+        waterVeh = g_veh;
+    }
     // Undo god mode on a car we left or when the toggle went off.
     if (g_godVeh && (g_godVeh != g_veh || !g_toggles.vehicleGod)) {
         SetVehicleGod(g_godVeh, false);
@@ -588,6 +627,19 @@ void TickDensity()
 
 void TickWorld(LiveState& live)
 {
+    // Hide HUD / radar: re-applied every second while on (cutscenes and missions switch them back).
+    static int hudApplied = -1, radarApplied = -1;
+    static DWORD lastHud = 0;
+    bool hudDue = GetTickCount() - lastHud > 1000;
+    if (hudDue) lastHud = GetTickCount();
+    if ((hudApplied == -1 && g_toggles.hideHud) || (hudApplied != -1 && hudApplied != (int)g_toggles.hideHud) || (hudDue && g_toggles.hideHud)) {
+        NATIVE(void, DISPLAY_HUD, !g_toggles.hideHud);
+        hudApplied = g_toggles.hideHud;
+    }
+    if ((radarApplied == -1 && g_toggles.hideRadar) || (radarApplied != -1 && radarApplied != (int)g_toggles.hideRadar) || (hudDue && g_toggles.hideRadar)) {
+        NATIVE(void, DISPLAY_RADAR, !g_toggles.hideRadar);
+        radarApplied = g_toggles.hideRadar;
+    }
     TickDensity();
     static bool first = true, wasFrozen = false, wasLocked = false;
     int h = 0, m = 0, w = -1;
@@ -882,6 +934,19 @@ void LockVehicle(bool locked)
 {
     if (!VehicleExists(g_veh)) return;
     NATIVE(void, LOCK_CAR_DOORS, g_veh, locked ? 2 : 1);
+}
+
+void ClearArea(int what)
+{
+    if (!g_ped) return;
+    float x, y, z;
+    NATIVE(void, GET_CHAR_COORDINATES, g_ped, &x, &y, &z);
+    const float r = 80.0f;                   // as physicstestbed.sco
+    if (what == kClearCars) NATIVE(void, CLEAR_AREA_OF_CARS, x, y, z, r);
+    else if (what == kClearPeople) NATIVE(void, CLEAR_AREA_OF_CHARS, x, y, z, r);
+    else NATIVE(void, CLEAR_AREA_OF_COPS, x, y, z, r);
+    RefreshVehicle();
+    Log("Clear area %d at %.0f %.0f %.0f (still in a vehicle: %d)", what, x, y, z, g_veh != 0);
 }
 
 void CleanVehicle()

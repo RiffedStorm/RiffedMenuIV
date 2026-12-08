@@ -6,12 +6,12 @@ Press **F4** in game to open it.
 
 ## Features
 
-- **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip, invisible, fall over (ragdoll), armed bodyguards who follow you
-- **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost (also from a key), all four paint colours, get into the nearest vehicle, open the doors, burst or fix the tyres, lock the doors, headlights always on or off and brighter
+- **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip, invisible, fall over (ragdoll), fast reload, can't drown, no police, armed bodyguards who follow you
+- **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost (also from a key), all four paint colours, watertight (drive under water), get into the nearest vehicle, open the doors, burst or fix the tyres, lock the doors, headlights always on or off and brighter
 - **Weapons:** every weapon of the episode you're playing, quick packs, infinite ammo, refill, remove all, keep your weapons when busted
 - **Outfit:** change each piece of clothing, hats and glasses, play as story characters, police, gangs and more (your own clothes come back when you switch back)
 - **Teleport:** to your map marker, to saved places, or to coordinates
-- **World:** time, weather, game speed, slow motion while aiming, traffic and pedestrian amount, open all islands early
+- **World:** time, weather, game speed, slow motion while aiming, traffic and pedestrian amount, clear the area of cars, people or police, open all islands early, hide the HUD and radar for screenshots
 - **Settings:** English or Polish, rebindable keys, named configs, update notifications, accent colours, frosted-glass background
 - **Search:** find any option from the search box at the top of the menu
 

@@ -321,6 +321,9 @@ static void TabPlayer()
         ImGui::TableNextColumn(); Toggle(T("Stay on bikes"), &g_toggles.stayOnBike, T("You can't be knocked off a motorbike or bicycle."));
         ImGui::TableNextColumn(); Toggle(T("Ignored by police"), &g_toggles.ignoredByAll, T("The police ignore you, even when you shoot. People may still run away."));
         ImGui::TableNextColumn(); Toggle(T("Invisible"), &g_toggles.invisible, T("Your character isn't drawn. People and the police still know where you are."));
+        ImGui::TableNextColumn(); Toggle(T("Fast reload"), &g_toggles.fastReload, T("You reload every weapon much faster."));
+        ImGui::TableNextColumn(); Toggle(T("Can't drown"), &g_toggles.noDrown, T("You don't drown in deep water or in a sinking vehicle."));
+        ImGui::TableNextColumn(); Toggle(T("No police"), &g_toggles.noPolice, T("Crimes never get you a wanted level, and no police patrol the streets."));
         ImGui::EndTable();
     }
     ImGui::BeginDisabled(!g_live.inGame || g_live.inVehicle);
@@ -470,6 +473,7 @@ static void TabVehicle()
         ImGui::TableNextColumn(); Toggle(T("Auto repair"), &g_toggles.autoRepair, T("Repairs the vehicle you're in as soon as it gets damaged."));
         ImGui::TableNextColumn(); Toggle(T("Auto flip"), &g_toggles.autoFlip, T("Puts the vehicle you're in back on its wheels when it lands on its roof."));
         ImGui::TableNextColumn(); Toggle(T("Keep clean"), &g_toggles.keepClean, T("The vehicle you're in never gets dirty."));
+        ImGui::TableNextColumn(); Toggle(T("Watertight"), &g_toggles.watertight, T("The vehicle you're in keeps running under water: drive along the river bed."));
         ImGui::TableNextColumn(); Toggle(T("Boost key"), &g_toggles.boostKeyOn, T("Boost with a key (G by default, change it in Settings). Hold it for a steady boost."));
         ImGui::EndTable();
     }
@@ -1085,6 +1089,21 @@ static void TabWorld()
     ImGui::SameLine();
     if (UI::Button(T("Normal amount"), ImVec2(-1, 0))) g_toggles.trafficDensity = g_toggles.pedDensity = g_toggles.parkedDensity = 1.0f;
 
+    SectionTitle(T("Clear area"));
+    {
+        ImGui::BeginDisabled(!g_live.inGame);
+        float tw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+        if (UI::Button(T("Remove cars"), ImVec2(tw, 0))) Features::Queue([] { Game::ClearArea(Game::kClearCars); });
+        UI::Hint(T("Removes the vehicles within 80 m of you."));
+        ImGui::SameLine();
+        if (UI::Button(T("Remove people"), ImVec2(tw, 0))) Features::Queue([] { Game::ClearArea(Game::kClearPeople); });
+        UI::Hint(T("Removes the people within 80 m of you."));
+        ImGui::SameLine();
+        if (UI::Button(T("Remove police"), ImVec2(-1, 0))) Features::Queue([] { Game::ClearArea(Game::kClearPolice); });
+        UI::Hint(T("Removes the police officers within 80 m of you."));
+        ImGui::EndDisabled();
+    }
+
     SectionTitle(T("Islands"));
     if (g_live.islands < 0) {
         ImGui::TextDisabled("%s", T("Every island is open in this episode."));
@@ -1098,6 +1117,13 @@ static void TabWorld()
         }
         UI::Register(T("Open all islands"));
         UI::Hint(T("No more bridge roadblocks or 6-star wanted level on the locked islands. Like the story unlock, it stays when you save the game."));
+    }
+
+    SectionTitle(T("Screenshots"));
+    if (ImGui::BeginTable("##shots", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Hide HUD"), &g_toggles.hideHud, T("Hides money, weapon, health and messages. Back on its own when you restart the game."));
+        ImGui::TableNextColumn(); Toggle(T("Hide radar"), &g_toggles.hideRadar, T("Hides the minimap. Back on its own when you restart the game."));
+        ImGui::EndTable();
     }
 }
 

@@ -38,6 +38,8 @@ void EnterNearestVehicle();               // on foot: warp into the closest vehi
 void SetDoors(bool open);                 // all doors, bonnet and boot
 void SetTyres(bool burst);                // all tyres
 void LockVehicle(bool locked);
+enum ClearWhat { kClearCars, kClearPeople, kClearPolice };
+void ClearArea(int what);                 // around the player, 80 m
 
 // Weapons. GTA IV holds one weapon per type: a new one replaces the one of the same type.
 // Episode weapons reuse ids 21-41, so each entry says which game it belongs to.

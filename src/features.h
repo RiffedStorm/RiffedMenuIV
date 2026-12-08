@@ -27,6 +27,12 @@ struct Toggles {
     bool stayOnBike     = false;    // can't be knocked off a bike
     bool ignoredByAll   = false;    // police and people ignore the player
     bool invisible      = false;    // the player's ped isn't drawn
+    bool fastReload     = false;
+    bool noDrown        = false;    // can't drown in water or in a sinking vehicle
+    bool noPolice       = false;    // max wanted level 0 + no random cops
+    bool watertight     = false;    // the vehicle you're in keeps running under water
+    bool hideHud        = false;    // not saved: always starts off
+    bool hideRadar      = false;    // not saved: always starts off
     float trafficDensity = 1.0f;    // 0..1, 1 = the game's own amount
     float pedDensity     = 1.0f;
     float parkedDensity  = 1.0f;
