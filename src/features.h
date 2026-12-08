@@ -48,6 +48,7 @@ struct Toggles {
     // Weapon tuning (the game's weapon table: applies to everyone's guns)
     bool  rapidFire     = false;
     bool  perfectAim    = false;    // no spread
+    bool  explodingBullets = false; // the player's bullets explode where they hit
     float damageMult    = 1.0f;     // 1-10
 
     // Aimbot

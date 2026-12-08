@@ -12,6 +12,8 @@
 #include "corehook.h"
 #include <windows.h>
 #include <algorithm>
+#include <array>
+#include <vector>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -99,9 +101,114 @@ std::atomic<void*> g_playerPtr{ nullptr };    // the player's CPed, refreshed by
 std::atomic<bool>  g_noSpread{ false };
 std::atomic<uint32_t> g_aimShots{ 0 };        // shots the aimbot sent to a target (logged)
 
+// ---- Exploding bullets ------------------------------------------------------------------------
+// Right after DoAccuracy the game traces the bullet (0xA545A0, cdecl, 13 arguments, returns the
+// number of hits; called from CWeapon's instant-hit fire). Its 6th argument is a result buffer
+// with the first hit's position in it. We only take a position from there if it lies on the line
+// of the player's shot that DoAccuracy just saw, so a wrong guess about the layout does nothing.
+struct Shot { bool pending = false; DWORD thread = 0; float start[3]{}, end[3]{}; };
+Shot g_shot;                                   // game thread only (fire -> trace)
+using TraceFn = int(__cdecl*)(void*, void*, void*, void*, void*, void*, void*, void*, void*, void*, void*, void*, void*);
+TraceFn g_trace = nullptr;
+std::atomic<bool> g_explode{ false };
+SRWLOCK g_blastLock = SRWLOCK_INIT;
+std::vector<std::array<float, 3>> g_blasts;    // hit points waiting for the script thread
+
+void NoteShot(const float* start, const float* end)
+{
+    if (!g_explode.load(std::memory_order_relaxed)) return;
+    g_shot.pending = true;
+    g_shot.thread = GetCurrentThreadId();
+    memcpy(g_shot.start, start, 12);
+    memcpy(g_shot.end, end, 12);
+}
+
+// Distance of p from the segment a-b, and how far along it (0..1).
+float SegDist(const float* a, const float* b, const float* p, float* along)
+{
+    float ab[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, ap[3] = { p[0] - a[0], p[1] - a[1], p[2] - a[2] };
+    float l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    float t = l2 > 0 ? (ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]) / l2 : 0;
+    *along = t;
+    t = std::clamp(t, 0.0f, 1.0f);
+    float q[3] = { a[0] + ab[0] * t - p[0], a[1] + ab[1] * t - p[1], a[2] + ab[2] * t - p[2] };
+    return sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+}
+
+int __cdecl TraceHook(void* a1, void* a2, void* a3, void* a4, void* a5, void* a6, void* a7, void* a8, void* a9,
+                      void* a10, void* a11, void* a12, void* a13)
+{
+    int hits = g_trace(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13);
+    if (!g_shot.pending || g_shot.thread != GetCurrentThreadId()) return hits;
+    g_shot.pending = false;
+    if (hits <= 0 || !a6) return hits;
+    static int logged = 0;
+    // Look for the hit position in the first 0x40 bytes of the result buffer.
+    const uint8_t* buf = (const uint8_t*)a6;
+    for (int off = 0; off <= 0x34; off += 4) {
+        const float* p = (const float*)(buf + off);
+        if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2])) continue;
+        float along;
+        if (SegDist(g_shot.start, g_shot.end, p, &along) > 0.25f || along < 0.002f || along > 1.001f) continue;
+        if (fabsf(p[0]) < 1 && fabsf(p[1]) < 1) continue;           // zeros
+        if (logged < 5) { ++logged; Log("Exploding bullets: hit at +0x%X (%.1f %.1f %.1f), %d hits", off, p[0], p[1], p[2], hits); }
+        AcquireSRWLockExclusive(&g_blastLock);
+        if (g_blasts.size() < 16) g_blasts.push_back({ p[0], p[1], p[2] });
+        ReleaseSRWLockExclusive(&g_blastLock);
+        return hits;
+    }
+    if (logged < 5) { ++logged; Log("Exploding bullets: %d hits but no position on the shot line in the result buffer", hits); }
+    return hits;
+}
+
+void InstallTraceHook()
+{
+    static bool tried = false;
+    if (tried) return;
+    tried = true;
+    CoreHook::Add("bullet trace", "55 8B EC 83 E4 F0 B8 28 88 00 00 E8 ? ? ? ? A1 ? ? ? ? 33 C4 89 84 24 24 88 00 00 8B 45 14 56 8B 75 1C 57 FF 75 38",
+                  (void*)&TraceHook, (void**)&g_trace);
+}
+
+void TickExplosions()
+{
+    g_explode.store(g_toggles.explodingBullets, std::memory_order_relaxed);
+    if (!g_toggles.explodingBullets) return;
+    InstallTraceHook();
+    std::vector<std::array<float, 3>> todo;
+    AcquireSRWLockExclusive(&g_blastLock);
+    todo.swap(g_blasts);
+    ReleaseSRWLockExclusive(&g_blastLock);
+    if (todo.empty()) return;
+    int me = PlayerPed();
+    float mine[3] = {};
+    if (me) CharPosition(me, mine);
+    static DWORD last = 0;
+    for (const auto& p : todo) {
+        DWORD now = GetTickCount();
+        if (now - last < 90) continue;                       // rapid fire: not every bullet
+        float d[3] = { p[0] - mine[0], p[1] - mine[1], p[2] - mine[2] };
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 4.0f * 4.0f) continue;   // too close to you
+        last = now;
+        NATIVE(void, ADD_EXPLOSION, p[0], p[1], p[2], 0, 4.0f, true, false, 0.3f);
+    }
+}
+
+void DoAccuracyPlayer(void* weapon, void* ped, float* start, float* end);
+
 void __fastcall DoAccuracyHook(void* weapon, void*, void* ped, float* start, float* end)
 {
     if (ped && ped == g_playerPtr.load(std::memory_order_relaxed)) {
+        DoAccuracyPlayer(weapon, ped, start, end);
+        NoteShot(start, end);
+        return;
+    }
+    g_doAccuracy(weapon, ped, start, end);
+}
+
+void DoAccuracyPlayer(void* weapon, void* ped, float* start, float* end)
+{
+    {
         // Aimbot: the shot goes straight at the target (no spread), at least as far as it would have.
         float t[3];
         if (Combat::TargetPoint(t)) {
@@ -140,7 +247,8 @@ void TickWeaponTuning()
     static bool loggedBad = false;
     if (int me = PlayerPed()) g_playerPtr.store(Mem::FromHandle(Mem::PedPool(), me), std::memory_order_relaxed);
     else g_playerPtr.store(nullptr, std::memory_order_relaxed);
-    if (g_toggles.perfectAim || g_toggles.aimbot) InstallAccuracyHook();
+    if (g_toggles.perfectAim || g_toggles.aimbot || g_toggles.explodingBullets) InstallAccuracyHook();
+    TickExplosions();
     static uint32_t loggedShots = 0;
     if (uint32_t n = g_aimShots.load(std::memory_order_relaxed); n >= loggedShots + 10 || (n && !loggedShots)) {
         Log("Aimbot: %u shots sent to targets so far", n);

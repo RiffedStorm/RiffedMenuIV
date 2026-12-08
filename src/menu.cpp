@@ -725,6 +725,7 @@ static void TabWeapons()
     if (ImGui::BeginTable("##tune", 2)) {
         ImGui::TableNextColumn(); Toggle(T("Rapid fire"), &g_toggles.rapidFire, T("Guns fire about three times as fast."));
         ImGui::TableNextColumn(); Toggle(T("Perfect accuracy"), &g_toggles.perfectAim, T("No bullet spread for you: shots land where the crosshair points. Other people's aim is unchanged."));
+        ImGui::TableNextColumn(); Toggle(T("Exploding bullets"), &g_toggles.explodingBullets, T("Your bullets explode where they hit. Not closer than 4 m to you, and not every bullet with rapid fire."));
         ImGui::EndTable();
     }
     ImGui::SetNextItemWidth(-1);
@@ -1222,6 +1223,16 @@ static void TabMissions()
     ImGui::SameLine();
     if (UI::Button(T("Kill mission enemies"), ImVec2(-1, 0))) Features::Queue(Game::KillMissionEnemies);
     UI::Hint(T("Kills everyone with a red marker on the map, including the people in red-marked cars."));
+    auto report = [](Game::MissionResult r, const char* done, const char* unsupported) {
+        Features::NotifyPush(r == Game::MissionResult::Done ? done : r == Game::MissionResult::NoMission ? T("No mission running.") : unsupported);
+    };
+    if (UI::Button(T("Pass mission"), ImVec2(HalfWidth(), 0)))
+        Features::Queue([report] { report(Game::MissionPass(), T("Mission passed"), T("This mission can't be passed from the menu")); });
+    UI::Hint(T("Completes the current story mission the way the game does, with its reward and story progress. Not every mission supports it."));
+    ImGui::SameLine();
+    if (UI::Button(T("Fail mission"), ImVec2(-1, 0)))
+        Features::Queue([report] { report(Game::MissionFail(), T("Mission failed"), T("This mission can't be failed from the menu")); });
+    UI::Hint(T("Ends the current mission as failed, as if you had died, but you stay where you are."));
     ImGui::EndDisabled();
     if (ImGui::BeginTable("##mtoggles", 2)) {
         ImGui::TableNextColumn(); Toggle(T("Invincible friendlies"), &g_toggles.friendliesGod, T("Your mission partners (blue or green on the map, or riding in your car) and the people following you can't be hurt."));

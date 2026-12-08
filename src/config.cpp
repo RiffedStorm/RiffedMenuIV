@@ -31,7 +31,7 @@ std::vector<Entry>& Table()
     B("drunkWalk", g.drunkWalk); F("drunkLevel", g.drunkLevel);
     // Missions, weapon tuning, aimbot
     B("friendliesGod", g.friendliesGod);
-    B("rapidFire", g.rapidFire); B("perfectAim", g.perfectAim); F("damageMult", g.damageMult);
+    B("rapidFire", g.rapidFire); B("perfectAim", g.perfectAim); B("explodingBullets", g.explodingBullets); F("damageMult", g.damageMult);
     B("aimbot", g.aimbot); F("aimFov", g.aimFov); F("aimDistance", g.aimDist); I("aimBone", g.aimBone);
     B("aimEnemies", g.aimEnemies); B("aimCops", g.aimCops); B("aimOthers", g.aimOthers); B("aimVisible", g.aimVisible); B("aimCircle", g.aimCircle);
     B("esp", g.esp); B("espEnemies", g.espEnemies); B("espCops", g.espCops); B("espOthers", g.espOthers); B("espFriends", g.espFriends);

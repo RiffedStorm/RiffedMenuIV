@@ -35,6 +35,9 @@ bool FriendlyBlipColour(int colour);       // blue and green: partners, friends
 void TickMission();                       // friendlies, cutscene skip, mission name
 void TeleportToObjective();
 void KillMissionEnemies();
+enum class MissionResult { Done, NoMission, Unsupported };
+MissionResult MissionPass();               // sets the mission's own "passed" flag / final stage (85 story missions)
+MissionResult MissionFail();               // runs the mission's own death/arrest fail path (any mission)
 const char* MissionName();                // script name of the running mission ("" none), any thread
 
 // Drunk (game.cpp), weapon tuning (weapontune.cpp), aimbot (combat.cpp).
