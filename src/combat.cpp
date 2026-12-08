@@ -66,7 +66,7 @@ View ReadView(int me)
         g_fwdRow = -1;
     }
     float me3[3] = {};
-    NATIVE(void, GET_CHAR_COORDINATES, me, &me3[0], &me3[1], &me3[2]);
+    CharPosition(me, me3);      // in a vehicle: the vehicle's position (the camera follows it)
     float toMe[3] = { me3[0] - pos[0], me3[1] - pos[1], me3[2] - pos[2] };
     float len = sqrtf(Dot(toMe, toMe));
     if (g_fwdRow < 0 && len > 0.5f) {
@@ -194,12 +194,13 @@ void Pick(int me, const View& v)
     RefreshBlips();
     static std::vector<int> peds;
     CollectPeds(peds);
+    int myCar = PlayerVehicle();        // drive-by: never the people in our own vehicle
     float cosFov = cosf(std::clamp(g_toggles.aimFov, 1.0f, 90.0f) / kDeg);
     Target best{};
     int seen = 0, notAllowed = 0, hidden = 0;   // why nobody was picked, for the log
     float bestScore = 1e9f;
     for (int ped : peds) {
-        if (ped == me || NATIVE(bool, IS_CHAR_DEAD, ped) || NATIVE(bool, IS_CHAR_INJURED, ped)) continue;
+        if (ped == me || (myCar && NATIVE(bool, IS_CHAR_IN_CAR, ped, myCar)) || NATIVE(bool, IS_CHAR_DEAD, ped) || NATIVE(bool, IS_CHAR_INJURED, ped)) continue;
         // Rough check on the body position first (cheap), then the exact aim point.
         float body[3] = {};
         CharPosition(ped, body);
@@ -283,10 +284,21 @@ void Tick()
     g_ovAiming.store(false);
     if (!g_toggles.aimbot) { g_pointAt.store(0); g_locked = 0; return; }
     int me = PlayerPed();
-    if (!me || PlayerVehicle() || !Mem::CamPool() || !Mem::PedPool()) { g_pointAt.store(0); return; }
+    if (!me || !Mem::CamPool() || !Mem::PedPool()) { g_pointAt.store(0); return; }
     int weapon = 0;
     NATIVE(void, GET_CURRENT_CHAR_WEAPON, me, &weapon);
-    bool aiming = GameFocused() && IsGunId(weapon) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
+    bool inCar = PlayerVehicle() != 0;
+    bool aiming;
+    if (inCar) {
+        // Drive-by: the weapon in hand isn't always reported while seated, so any shot counts:
+        // aim (right button) or fire (left button). Only the player's bullets are redirected.
+        aiming = GameFocused() && (weapon == 0 || IsGunId(weapon)) &&
+                 ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) || (GetAsyncKeyState(VK_LBUTTON) & 0x8000));
+        static bool logged = false;
+        if (aiming && !logged) { logged = true; Log("Aimbot: drive-by aiming (weapon %d)", weapon); }
+    } else {
+        aiming = GameFocused() && IsGunId(weapon) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
+    }
     if (!aiming) { g_locked = 0; g_pointAt.store(0); return; }
     int cam = 0;
     float fov = 0;

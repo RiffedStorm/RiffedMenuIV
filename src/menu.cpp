@@ -1156,7 +1156,7 @@ static void TabWorld()
 static void TabCombat()
 {
     SectionTitle(T("Silent aimbot"));
-    Toggle(T("Silent aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it."));
+    Toggle(T("Silent aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button) or shoot from a vehicle, your shots hit the target nearest the crosshair. The camera stays where you point it."));
     UI::BeginSub(g_toggles.aimbot);
     ImGui::SetNextItemWidth(-1);
     UI::SliderFloat("##aimfov", &g_toggles.aimFov, 2.0f, 45.0f, T("Aim area %.0f degrees"));
