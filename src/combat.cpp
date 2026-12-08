@@ -170,6 +170,8 @@ void AimPoint(int ped, float* out)
 float g_point[3];
 std::atomic<uint32_t> g_pointSeq{ 0 };
 std::atomic<DWORD> g_pointAt{ 0 };       // 0: no target
+std::atomic<bool>  g_ovAiming{ false };
+std::atomic<float> g_ovFov{ 0 };
 
 void Publish(const float* p)
 {
@@ -245,8 +247,18 @@ bool TargetPoint(float* out)
     return g_pointSeq.load(std::memory_order_acquire) == a;
 }
 
+Overlay GetOverlay()
+{
+    Overlay o;
+    o.aiming = g_ovAiming.load();
+    o.locked = o.aiming && g_pointAt.load() != 0;
+    o.camFov = g_ovFov.load();
+    return o;
+}
+
 void Tick()
 {
+    g_ovAiming.store(false);
     if (!g_toggles.aimbot) { g_pointAt.store(0); g_locked = 0; return; }
     int me = PlayerPed();
     if (!me || PlayerVehicle() || !Mem::CamPool() || !Mem::PedPool()) { g_pointAt.store(0); return; }
@@ -254,6 +266,12 @@ void Tick()
     NATIVE(void, GET_CURRENT_CHAR_WEAPON, me, &weapon);
     bool aiming = GameFocused() && IsGunId(weapon) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
     if (!aiming) { g_locked = 0; g_pointAt.store(0); return; }
+    int cam = 0;
+    float fov = 0;
+    NATIVE(void, GET_GAME_CAM, &cam);
+    if (cam) NATIVE(void, GET_CAM_FOV, cam, &fov);
+    g_ovFov.store(fov);
+    g_ovAiming.store(true);
     View v = ReadView(me);
     if (!v.ok) {
         static int reports = 0;

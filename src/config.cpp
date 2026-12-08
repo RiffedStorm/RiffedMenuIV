@@ -33,7 +33,7 @@ std::vector<Entry>& Table()
     B("friendliesGod", g.friendliesGod);
     B("rapidFire", g.rapidFire); B("perfectAim", g.perfectAim); F("damageMult", g.damageMult);
     B("aimbot", g.aimbot); F("aimFov", g.aimFov); F("aimDistance", g.aimDist); I("aimBone", g.aimBone);
-    B("aimEnemies", g.aimEnemies); B("aimCops", g.aimCops); B("aimOthers", g.aimOthers); B("aimVisible", g.aimVisible);
+    B("aimEnemies", g.aimEnemies); B("aimCops", g.aimCops); B("aimOthers", g.aimOthers); B("aimVisible", g.aimVisible); B("aimCircle", g.aimCircle);
     B("seatbelt", g.seatbelt); B("stayOnBike", g.stayOnBike); B("ignoredByAll", g.ignoredByAll); B("invisible", g.invisible); B("noDrown", g.noDrown);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("boostKeyOn", g.boostKeyOn); I("headlights", g.headlights); F("headlightBrightness", g.lightBoost); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);

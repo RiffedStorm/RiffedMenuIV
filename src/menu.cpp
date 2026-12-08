@@ -1155,8 +1155,8 @@ static void TabWorld()
 // ---------------------------------------------------------------------------
 static void TabCombat()
 {
-    SectionTitle(T("Aimbot"));
-    Toggle(T("Aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it."));
+    SectionTitle(T("Silent aimbot"));
+    Toggle(T("Silent aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it."));
     UI::BeginSub(g_toggles.aimbot);
     ImGui::SetNextItemWidth(-1);
     UI::SliderFloat("##aimfov", &g_toggles.aimFov, 2.0f, 45.0f, T("Aim area %.0f degrees"));
@@ -1180,6 +1180,7 @@ static void TabCombat()
         ImGui::TableNextColumn(); Toggle(T("Police"), &g_toggles.aimCops, T("Police officers and NOOSE."));
         ImGui::TableNextColumn(); Toggle(T("Everyone else"), &g_toggles.aimOthers, T("People on the street. Partners and bodyguards are never targets."));
         ImGui::TableNextColumn(); Toggle(T("Only visible targets"), &g_toggles.aimVisible, T("Skips people behind walls."));
+        ImGui::TableNextColumn(); Toggle(T("Show aim area"), &g_toggles.aimCircle, T("Draws the aim area as a circle around the crosshair while you aim. It lights up when a target is in it."));
         ImGui::EndTable();
     }
     UI::EndSub();
@@ -1603,6 +1604,24 @@ static void DrawMenu(float openT)
     ImGui::PopStyleVar();
 }
 
+// The aimbot's aim area around the crosshair (screen centre) while aiming: the angle is turned into
+// pixels with the camera's vertical field of view.
+static void DrawAimCircle()
+{
+    if (!g_toggles.aimbot || !g_toggles.aimCircle) return;
+    Game::Combat::Overlay o = Game::Combat::GetOverlay();
+    if (!o.aiming || o.camFov < 5.0f || o.camFov > 150.0f) return;
+    const ImVec2 ds = ImGui::GetIO().DisplaySize;
+    constexpr float kRad = 0.0174532925f;
+    float r = tanf(std::clamp(g_toggles.aimFov, 1.0f, 89.0f) * kRad) / tanf(o.camFov * 0.5f * kRad) * ds.y * 0.5f;
+    if (r < 4.0f || r > ds.x) return;
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    ImVec2 c(ds.x * 0.5f, ds.y * 0.5f);
+    ImU32 col = o.locked ? ImGui::GetColorU32(Theme::P.accent) : IM_COL32(255, 255, 255, 150);
+    dl->AddCircle(c, r, IM_COL32(0, 0, 0, 110), 96, Theme::S(3.0f));
+    dl->AddCircle(c, r, col, 96, Theme::S(1.4f));
+}
+
 static void DrawCursor()
 {
     using namespace Theme;
@@ -1644,6 +1663,7 @@ void Menu::Render(void*)
     UpdateNotice();
     static float openT = 0.0f;
     UI::Ease(openT, g_open ? 1.0f : 0.0f, g_open ? 11.0f : 15.0f);
+    DrawAimCircle();
     if (openT > 0.003f) DrawMenu(openT);
     DrawToasts();
     if (g_open) DrawCursor();

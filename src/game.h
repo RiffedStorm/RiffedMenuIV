@@ -46,6 +46,9 @@ void Tick();
 // The aimbot's current target point while the player aims at someone (any thread; false if none).
 // The shot hook sends the player's shots there.
 bool TargetPoint(float* out);
+// For the aim area circle (render thread): aiming a gun right now, a target picked, the camera's FOV.
+struct Overlay { bool aiming = false; bool locked = false; float camFov = 0; };
+Overlay GetOverlay();
 }
 
 // Actions, called from queued lambdas (script thread).

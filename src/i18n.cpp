@@ -378,7 +378,8 @@ const Pair kPolish[] = {
     { "Not available: the game's weapon data wasn't found.", "Niedostępne: nie znaleziono danych broni w grze." },
 
     // Combat
-    { "Combat", "Walka" }, { "Aimbot", "Aimbot" },
+    { "Combat", "Walka" }, { "Silent aimbot", "Cichy aimbot" }, { "Show aim area", "Pokaż obszar celowania" },
+    { "Draws the aim area as a circle around the crosshair while you aim. It lights up when a target is in it.", "Rysuje obszar celowania jako okrąg wokół celownika, gdy celujesz. Podświetla się, gdy jest w nim cel." },
     { "While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), twoje strzały trafiają cel najbliżej celownika. Kamera zostaje tam, gdzie ją skierujesz." },
     { "Aim area %.0f degrees", "Obszar celowania %.0f stopni" }, { "Aim area", "Obszar celowania" },
     { "How far from the crosshair a target can be.", "Jak daleko od celownika może być cel." },

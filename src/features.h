@@ -59,6 +59,7 @@ struct Toggles {
     bool  aimCops       = true;
     bool  aimOthers     = false;    // everyone else
     bool  aimVisible    = true;     // only targets you can see
+    bool  aimCircle     = true;     // draw the aim area around the crosshair while aiming
 
     // Vehicle
     bool vehicleGod     = false;
