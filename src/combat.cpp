@@ -119,7 +119,7 @@ bool g_loaded = false;
 DWORD g_searchSince = 0;
 float g_lastHeading = 0, g_lastPitch = 0;
 // The test of one field: nudge it, then see whether the view turned by as much.
-struct Probe { bool active = false; int track = -1, kind = 0, frames = 0; float amount = 0, ref0 = 0, best = 0; };
+struct Probe { bool active = false; int track = -1, kind = 0, frames = 0; float amount = 0, ref0 = 0, best = 0, wrote = 0; };
 Probe g_probe;
 int  g_still = 0;                // aiming frames in a row without the view moving
 int  g_probeSign = 1;
@@ -169,6 +169,7 @@ void LoadCalibration()
     g_head = { true, vt, { (int16_t)hp, (int16_t)ho }, hr };
     if (pp != -9) g_pitch = { true, vt, { (int16_t)pp, (int16_t)po }, pr };
     g_state = kCalReady;
+    if (!g_pitch.ok) { g_state = kCalSearching; g_progress = 80; Log("Aimbot: saved calibration has no pitch - looking for it while you aim"); }
     Log("Aimbot: using the saved calibration (%s)", g_toggles.aimCal);
 }
 
@@ -199,8 +200,13 @@ void Calibrate(const View& v, uint8_t* cam, int size)
         g_probe.active = false;
         g_still = -3;                                 // let it settle before the next one
         float r = g_probe.best / g_probe.amount;
-        if (fabsf(g_probe.best) > 3.0f * fabsf(g_probe.amount)) return;   // the player turned meanwhile: doesn't count
+        if (fabsf(g_probe.best) > 3.0f * fabsf(g_probe.amount)) {     // the player turned meanwhile: doesn't count
+            if (float* p = FieldPtr(cam, t.fields[g_probe.track / 8])) *p -= g_probe.wrote;
+            return;
+        }
         bool moved = r > 0.4f && r < 1.6f;
+        // Not the angle: take the nudge back, in case the field meant something else.
+        if (!moved) if (float* p = FieldPtr(cam, t.fields[g_probe.track / 8])) *p -= g_probe.wrote;
         auto& tally = t.tests[g_probe.track];
         (moved ? tally.first : tally.second)++;
         const Field& f = t.fields[g_probe.track / 8];
@@ -254,17 +260,28 @@ void Calibrate(const View& v, uint8_t* cam, int size)
         g_progress = std::max(g_progress, t.cands[0].empty() ? (int)topHits * 45 / 20 : 50);
     }
 
-    // Holding still with candidates: test the best untested one.
+    // Holding still with candidates: test the best untested one. For pitch, the fields next to the
+    // heading field come first (cameras keep the two angles together).
     int kind = !g_head.ok ? 0 : (!g_pitch.ok ? 1 : -1);
     if (kind >= 0 && g_still >= 3) {
-        for (int idx : t.cands[kind]) {
+        std::vector<int> order;
+        if (kind == 1 && g_head.vt == vt && g_head.f.ptrOff < 0)
+            for (int d = 4; d <= 0x20; d += 4)
+                for (int sgn = -1; sgn <= 1; sgn += 2) {
+                    int off = g_head.f.off + sgn * d, i = (off - 0x10) / 4;
+                    if (off < 0x10 || i >= (int)t.fields.size() || t.fields[i].ptrOff != -1 || t.fields[i].off != off) continue;
+                    for (int rel = 0; rel < 4; ++rel) order.push_back(i * 8 + 4 + rel);
+                }
+        order.insert(order.end(), t.cands[kind].begin(), t.cands[kind].end());
+        for (int idx : order) {
             auto& tally = t.tests[idx];
             if (tally.second >= 2 || tally.first >= 3) continue;
             float* p = FieldPtr(cam, t.fields[idx / 8]);
-            if (!p) continue;
+            if (!p || !std::isfinite(*p) || fabsf(*p) > 1000.0f) continue;
             g_probe = Probe{ true, idx, kind, 0, 0.03f * g_probeSign, kind == 0 ? v.heading : v.pitch, 0 };
             g_probeSign = -g_probeSign;
-            *p += RelScale(idx % 4) * g_probe.amount;
+            g_probe.wrote = RelScale(idx % 4) * g_probe.amount;
+            *p += g_probe.wrote;
             break;
         }
     }
@@ -277,7 +294,7 @@ void Calibrate(const View& v, uint8_t* cam, int size)
         g_progress = std::max(g_progress, 50 + done * 10);
     }
     // Heading is enough to aim sideways; pitch gets 15 more seconds of aiming to show up.
-    if (g_head.ok && (g_pitch.ok || now - g_headAt > 15000)) {
+    if (g_head.ok && (g_pitch.ok || now - g_headAt > 30000)) {
         g_state = kCalReady;
         g_progress = 100;
         SaveCalibration();
@@ -369,8 +386,45 @@ void AimPoint(int ped, float* out)
     out[2] += g_toggles.aimBone == 0 ? 0.6f : 0.2f;
 }
 
+// Field offsets from the view angles (field = RelScale * view angle + offset), refreshed on frames we
+// didn't write the field.
+uint32_t g_frame = 0, g_wroteFrame = 0;
+uint8_t* g_aimCam = nullptr;
+float g_offset[2] = {};
+bool  g_offsetOk[2] = {};
+
+void MeasureOffsets(const View& v, uint8_t* cam)
+{
+    g_aimCam = cam;
+    const Found* fs[2] = { &g_head, &g_pitch };
+    for (int i = 0; i < 2; ++i) {
+        g_offsetOk[i] = false;
+        if (!fs[i]->ok) continue;
+        float* p = FieldPtr(cam, fs[i]->f);
+        if (!p) continue;
+        float k = RelScale(fs[i]->rel);
+        g_offset[i] = i == 0 ? Wrap(*p - k * v.heading, kTwoPi * fabsf(k)) : *p - k * v.pitch;
+        g_offsetOk[i] = true;
+    }
+}
+
+void Steer(const Found& f, float want, float rate, float period)
+{
+    int i = &f == &g_head ? 0 : 1;
+    float* p = g_offsetOk[i] ? FieldPtr(g_aimCam, f.f) : nullptr;
+    if (!p) return;
+    float k = RelScale(f.rel);
+    float target = k * want + g_offset[i];
+    float d = target - *p;
+    if (period > 0) d = Wrap(d, period * fabsf(k));
+    *p += d * rate;
+}
+
 void Aim(int me, const View& v, uint8_t* cam)
 {
+    ++g_frame;
+    // Two frames without our writes: the view has caught up with the field, so the offsets are true.
+    if (cam != g_aimCam || g_frame - g_wroteFrame > 2) MeasureOffsets(v, cam);
     RefreshBlips();
     Mem::Pool* pool = Mem::PedPool();
     if (!pool) return;
@@ -407,15 +461,17 @@ void Aim(int me, const View& v, uint8_t* cam)
     float dx = best.x - v.pos[0], dy = best.y - v.pos[1], dz = best.z - v.pos[2];
     float wantH = atan2f(-dx, dy), wantP = atan2f(dz, sqrtf(dx * dx + dy * dy));
     float k = 1.0f - std::clamp(g_toggles.aimSmooth, 0.0f, 0.95f);
-    float dH = Wrap(wantH - v.heading, kTwoPi) * k, dP = (wantP - v.pitch) * k;
-    if (float* h = FieldPtr(cam, g_head.f)) *h += RelScale(g_head.rel) * dH;
-    if (g_pitch.ok) if (float* p = FieldPtr(cam, g_pitch.f)) *p += RelScale(g_pitch.rel) * dP;
+    // The field is the angle the camera turns towards; the view follows a frame or two later. So the
+    // field is steered to the target's angle (plus the field's own offset from the view, measured
+    // while we weren't writing), not pushed by the view's error every frame - that piled up and overshot.
+    Steer(g_head, wantH, k, kTwoPi);
+    if (g_pitch.ok) Steer(g_pitch, wantP, k, 0);
+    g_wroteFrame = g_frame;
 
-    // How much of each nudge shows up in the next view: logged now and then while testing.
-    static float asked = 0, got = 0; static int n = 0; static float prevH = 0; static bool pending = false;
-    if (pending) { got += fabsf(Wrap(v.heading - prevH, kTwoPi)); }
-    asked += fabsf(dH); prevH = v.heading; pending = true;
-    if (++n == 120) { Log("Aimbot: camera followed %.0f%% of the heading corrections", asked > 0 ? got / asked * 100.0f : 0.0f); n = 0; asked = got = 0; }
+    // How far off the view still is: logged now and then while testing.
+    static float err = 0; static int n = 0;
+    err += fabsf(Wrap(wantH - v.heading, kTwoPi)) + (g_pitch.ok ? fabsf(wantP - v.pitch) : 0.0f);
+    if (++n == 120) { Log("Aimbot: average aim error %.1f degrees (pitch %s)", err / n * kDeg, g_pitch.ok ? "steered" : "not found"); n = 0; err = 0; }
 }
 
 } // namespace

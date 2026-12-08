@@ -238,24 +238,14 @@ void TickMission()
 
     LogMissionPeds(now, me);
 
-    // Cutscene skip. The mission scripts wait for HAS_CUTSCENE_FINISHED after HAS_CUTSCENE_LOADED
-    // (in free roam both are true). Experimental: STOP_CUTSCENE, logged to learn what it does.
+    // Cutscenes are only logged. A skip option was removed: the cutscene runs on its audio, and
+    // STOP_CUTSCENE only hid the picture (loading screen until the audio ended, ~37 s in roman2).
     static DWORD playingSince = 0;
-    static int stops = 0;
     bool playing = NATIVE(bool, HAS_CUTSCENE_LOADED) && !NATIVE(bool, HAS_CUTSCENE_FINISHED);
     if (!playing) {
-        if (playingSince) Log("Cutscene: ended after %lu ms (%d stop calls)", now - playingSince, stops);
+        if (playingSince) Log("Cutscene: ended after %lu ms", now - playingSince);
         playingSince = 0;
-        stops = 0;
-    } else {
-        if (!playingSince) { playingSince = now; Log("Cutscene: playing"); }
-        // One call only: repeating it made the screen fade in a loop and stall on a loading screen.
-        if (g_toggles.skipCutscenes && now - playingSince > 1500 && stops < 1) {
-            NATIVE(void, STOP_CUTSCENE);
-            ++stops;
-            Log("Cutscene: STOP_CUTSCENE (try %d)", stops);
-        }
-    }
+    } else if (!playingSince) { playingSince = now; Log("Cutscene: playing"); }
 }
 
 }

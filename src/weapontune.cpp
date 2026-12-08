@@ -8,6 +8,7 @@
 #include "features.h"
 #include "log.h"
 #include "mem.h"
+#include "scripthook.h"
 #include <windows.h>
 #include <algorithm>
 #include <cstring>
@@ -92,10 +93,18 @@ bool AnyTuning() { return g_toggles.fastReload || g_toggles.rapidFire || g_toggl
 void TickWeaponTuning()
 {
     static DWORD last = 0;
-    static bool loggedBad = false, loggedFirst = false;
+    static bool loggedBad = false;
     DWORD now = GetTickCount();
     if (now - last < 500) return;
     last = now;
+    // Reloading is animation-driven: the table's reload times alone don't shorten it. The game's own
+    // fast reload perk does (renewed every half second, in case a respawn or mission resets it).
+    static bool fastSet = false;
+    if (g_toggles.fastReload || fastSet) {
+        if (PlayerPed()) NATIVE(void, SET_PLAYER_FAST_RELOAD, PlayerIndex(), g_toggles.fastReload);
+        if (fastSet != g_toggles.fastReload) Log("Weapon tuning: fast reload perk %s", g_toggles.fastReload ? "on" : "off");
+        fastSet = g_toggles.fastReload;
+    }
     bool any = AnyTuning();
     bool anyWritten = false;
     for (const Slot& s : g_slots) anyWritten |= s.written;
@@ -121,8 +130,7 @@ void TickWeaponTuning()
             continue;
         }
         if (!s.written || !(want == s.wrote)) {
-            if (!loggedFirst && id == 7) {
-                loggedFirst = true;
+            if (id == 7) {
                 Log("Weapon tuning: pistol reload %u->%u ms, between shots %u->%u ms, fire rate %.2f->%.2f, accuracy %.2f->%.2f, damage %u->%u",
                     s.orig.reload[0], want.reload[0], s.orig.betweenShots, want.betweenShots, s.orig.fireRate, want.fireRate,
                     s.orig.accuracy, want.accuracy, s.orig.damage, want.damage);

@@ -1224,8 +1224,7 @@ static void TabMissions()
     UI::Hint(T("Kills everyone with a red marker on the map, including the people in red-marked cars."));
     ImGui::EndDisabled();
     if (ImGui::BeginTable("##mtoggles", 2)) {
-        ImGui::TableNextColumn(); Toggle(T("Invincible friendlies"), &g_toggles.friendliesGod, T("Your mission partners (blue or green on the map) and the people following you can't be hurt."));
-        ImGui::TableNextColumn(); Toggle(T("Skip cutscenes"), &g_toggles.skipCutscenes, T("Ends cutscenes as soon as they start. Experimental."));
+        ImGui::TableNextColumn(); Toggle(T("Invincible friendlies"), &g_toggles.friendliesGod, T("Your mission partners (blue or green on the map, or riding in your car) and the people following you can't be hurt."));
         ImGui::EndTable();
     }
 }

@@ -44,7 +44,6 @@ struct Toggles {
 
     // Missions
     bool  friendliesGod = false;    // partners (blue/green blips, your group) can't be hurt
-    bool  skipCutscenes = false;    // stop cutscenes as soon as they start
 
     // Weapon tuning (the game's weapon table: applies to everyone's guns)
     bool  fastReload    = false;
