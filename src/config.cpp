@@ -27,7 +27,7 @@ std::vector<Entry>& Table()
     B("godMode", g.godMode); B("neverWanted", g.neverWanted); B("infiniteAmmo", g.infiniteAmmo); I("wantedLevel", g.wantedLevel);
     B("infiniteArmour", g.infiniteArmour); B("neverTired", g.neverTired); B("freezeWanted", g.freezeWanted); I("frozenWanted", g.frozenWanted);
     B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate); F("noclipSpeed", g.noclipSpeed);
-    I("bodyguardModel", g.guardModel); I("bodyguardWeapon", g.guardWeapon); B("bodyguardGod", g.guardGod);
+    I("bodyguardModel", g.guardModel); B("bodyguardGod", g.guardGod);
     B("seatbelt", g.seatbelt); B("stayOnBike", g.stayOnBike); B("ignoredByAll", g.ignoredByAll);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("boostKeyOn", g.boostKeyOn); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);
@@ -68,6 +68,8 @@ bool WriteFile(const std::string& path)
     for (size_t i = 0; i < g_toggles.favorites.size(); ++i) f << (i ? "," : "") << g_toggles.favorites[i];   // model names
     f << "\nfavoriteCharacters=";
     for (size_t i = 0; i < g_toggles.favSkins.size(); ++i) f << (i ? "," : "") << g_toggles.favSkins[i];
+    f << "\nbodyguardWeapons=";
+    for (size_t i = 0; i < g_toggles.guardWeapons.size(); ++i) f << (i ? "," : "") << g_toggles.guardWeapons[i];
     f << '\n';
     return true;
 }
@@ -104,6 +106,11 @@ bool ReadFile(const std::string& path)
         g_toggles.favSkins.clear();
         std::stringstream ss(it->second);
         for (std::string m; std::getline(ss, m, ',');) if (!m.empty()) g_toggles.favSkins.push_back(m);
+    }
+    if (auto it = kv.find("bodyguardWeapons"); it != kv.end()) {
+        g_toggles.guardWeapons.clear();
+        std::stringstream ss(it->second);
+        for (std::string m; std::getline(ss, m, ',');) if (int id = atoi(m.c_str()); id > 0) g_toggles.guardWeapons.push_back(id);
     }
     return true;
 }

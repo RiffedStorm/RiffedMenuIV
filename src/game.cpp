@@ -1226,7 +1226,7 @@ Guard    g_guards[kMaxBodyguards];
 int      g_guardCount = 0;
 int      g_guardPending = 0;        // waiting for the model
 uint32_t g_guardModel = 0;
-int      g_guardWeapon = 15;
+std::vector<int> g_guardWeapons;
 DWORD    g_guardSince = 0;
 int      g_guardGodOn = -1;         // invincibility last applied (-1: apply again)
 bool     g_guardsHateCops = false;  // set while the player is wanted
@@ -1264,8 +1264,8 @@ void SpawnGuard()
     float heading = 0;
     NATIVE(void, GET_CHAR_HEADING, g_ped, &heading);
     NATIVE(void, SET_CHAR_HEADING, ped, heading);
-    NATIVE(void, GIVE_WEAPON_TO_CHAR, ped, g_guardWeapon, 30000, false);
-    NATIVE(void, SET_CURRENT_CHAR_WEAPON, ped, g_guardWeapon, true);
+    for (int w : g_guardWeapons) NATIVE(void, GIVE_WEAPON_TO_CHAR, ped, w, 30000, false);
+    if (!g_guardWeapons.empty()) NATIVE(void, SET_CURRENT_CHAR_WEAPON, ped, g_guardWeapons[0], true);
     // As dwayne_backup.sco sets up his crew.
     static int combatDm = 0;
     if (!combatDm) NATIVE(void, LOAD_COMBAT_DECISION_MAKER, 9, &combatDm);
@@ -1293,7 +1293,7 @@ void SpawnGuard()
     if (blip) { NATIVE(void, SET_BLIP_AS_FRIENDLY, blip, true); NATIVE(void, CHANGE_BLIP_SCALE, blip, 0.6f); }
     g_guards[g_guardCount++] = { ped, blip };
     g_guardGodOn = -1;
-    Log("Bodyguard: ped %d spawned (model 0x%08X, weapon %d), %d now", ped, g_guardModel, g_guardWeapon, g_guardCount);
+    Log("Bodyguard: ped %d spawned (model 0x%08X, %d weapons), %d now", ped, g_guardModel, (int)g_guardWeapons.size(), g_guardCount);
 }
 
 // Far behind (a teleport, a respawn): bring them back next to the player, or into a free seat.
@@ -1382,7 +1382,7 @@ void TickBodyguards()
 }
 }
 
-void AddBodyguard(uint32_t model, int weapon)
+void AddBodyguard(uint32_t model, const std::vector<int>& weapons)
 {
     if (!g_ped) return;
     if (g_guardCount + g_guardPending >= kMaxBodyguards) { Features::NotifyPush(T("You can't have more than 7 bodyguards")); return; }
@@ -1392,7 +1392,7 @@ void AddBodyguard(uint32_t model, int weapon)
     }
     if (g_guardPending && model != g_guardModel) { NATIVE(void, MARK_MODEL_AS_NO_LONGER_NEEDED, g_guardModel); g_guardPending = 0; }
     g_guardModel = model;
-    g_guardWeapon = weapon;
+    g_guardWeapons = weapons;
     NATIVE(void, REQUEST_MODEL, model);
     ++g_guardPending;
     g_guardSince = GetTickCount();

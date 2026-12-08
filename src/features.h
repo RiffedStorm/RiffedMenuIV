@@ -31,7 +31,7 @@ struct Toggles {
     float parkedDensity  = 1.0f;
     bool  noclip        = false;    // not saved: always starts off
     int   guardModel    = 0;        // bodyguard ped model hash (as int); 0 = NOOSE officer
-    int   guardWeapon   = 15;       // bodyguard weapon id (carbine rifle)
+    std::vector<int> guardWeapons = { 15 };   // bodyguard weapon ids, one per type (default carbine rifle)
     bool  guardGod      = false;    // bodyguards can't be hurt
     float noclipSpeed   = 15.0f;    // m/s, Shift x4
 

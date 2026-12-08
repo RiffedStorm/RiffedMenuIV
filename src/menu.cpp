@@ -190,42 +190,114 @@ static LiveState g_live;
 // ---------------------------------------------------------------------------
 // Player
 // ---------------------------------------------------------------------------
+// A small rounded chip: a weapon with a cross that removes it, or a "+" that adds one.
+static bool Chip(const char* id, const char* label, bool plus)
+{
+    const float h = ImGui::GetFrameHeight(), icon = h * 0.34f;
+    const float w = plus ? h * 1.4f : ImGui::CalcTextSize(label).x + S(12) + icon + S(12);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
+    bool hov = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 b(p.x + w, p.y + h);
+    dl->AddRectFilled(p, b, Theme::Col(hov ? Theme::P.fieldHover : Theme::P.field), S(8));
+    dl->AddRect(p, b, Theme::Col(hov ? Theme::P.accentLo : Theme::P.cardBorder), S(8));
+    if (plus) {
+        ImVec2 c(p.x + w * 0.5f, p.y + h * 0.5f);
+        float r = h * 0.2f;
+        ImU32 col = Theme::Col(hov ? Theme::P.accentHi : Theme::P.accent);
+        dl->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), col, S(1.8f));
+        dl->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), col, S(1.8f));
+    } else {
+        dl->AddText(ImVec2(p.x + S(12), p.y + (h - ImGui::GetFontSize()) * 0.5f), Theme::Col(Theme::P.text), label);
+        Icons::Draw(dl, Icons::Close, ImVec2(b.x - S(10) - icon * 0.5f, p.y + h * 0.5f), icon, Theme::Col(hov ? Theme::P.danger : Theme::P.textMuted));
+    }
+    return clicked;
+}
+
+// The bodyguard weapons that exist in this episode, in the order picked.
+static std::vector<int> GuardWeaponsHere(int episode)
+{
+    std::vector<int> out;
+    for (int id : g_toggles.guardWeapons)
+        for (int i = 0; i < Game::kWeaponCount; ++i)
+            if (Game::kWeapons[i].id == id && (Game::kWeapons[i].episode < 0 || Game::kWeapons[i].episode == episode)) { out.push_back(i); break; }
+    return out;
+}
+
 static void Bodyguards()
 {
     SectionTitle(T("Bodyguards"));
-    // Who: the Outfit tab's characters for this episode. Weapon: guns only.
-    static std::vector<int> skins, weapons;
-    skins.clear(); weapons.clear();
+    // Who: the Outfit tab's characters for this episode.
+    static std::vector<int> skins;
+    skins.clear();
     for (int i = 0; i < Game::kSkinCount; ++i)
         if (Game::kSkins[i].episode < 0 || Game::kSkins[i].episode == g_live.episode) skins.push_back(i);
-    for (int i = 0; i < Game::kWeaponCount; ++i) {
-        const Game::WeaponEntry& w = Game::kWeapons[i];
-        if (w.cat >= Game::kHandgun && w.cat <= Game::kHeavy && (w.episode < 0 || w.episode == g_live.episode)) weapons.push_back(i);
-    }
     uint32_t model = g_toggles.guardModel ? (uint32_t)g_toggles.guardModel : Game::Hash("M_Y_Swat");
-    int skinSel = 0, weaponSel = 0;
+    int skinSel = 0;
     for (int i = 0; i < (int)skins.size(); ++i) if (Game::Hash(Game::kSkins[skins[i]].model) == model) skinSel = i;
-    for (int i = 0; i < (int)weapons.size(); ++i) if (Game::kWeapons[weapons[i]].id == g_toggles.guardWeapon) weaponSel = i;
     auto skinName = [](void*, int i) -> const char* { return T(Game::kSkins[skins[i]].name); };
-    auto weaponName = [](void*, int i) -> const char* { return T(Game::kWeapons[weapons[i]].name); };
-
-    ImGui::SetNextItemWidth(HalfWidth());
+    ImGui::SetNextItemWidth(-1);
     if (UI::Combo("##guardskin", &skinSel, skinName, nullptr, (int)skins.size(), 12) && !skins.empty())
         g_toggles.guardModel = (int)Game::Hash(Game::kSkins[skins[skinSel]].model);
     UI::Register(T("Bodyguard character"));
+
+    // Weapons: chips (click to remove) and a "+" to add. One per type, like the player.
+    std::vector<int> chosen = GuardWeaponsHere(g_live.episode);
+    const float maxX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Weapons:"));
+    UI::Register(T("Bodyguard weapons"));
+    int removeId = 0;
+    for (int i : chosen) {
+        const Game::WeaponEntry& w = Game::kWeapons[i];
+        const char* name = T(w.name);
+        float cw = ImGui::CalcTextSize(name).x + S(24) + ImGui::GetFrameHeight() * 0.34f;
+        ImGui::SameLine();
+        if (ImGui::GetCursorScreenPos().x + cw > maxX) ImGui::NewLine();
+        ImGui::PushID(w.id);
+        if (Chip("##chip", name, false)) removeId = w.id;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", T("Click to remove"));
+        ImGui::PopID();
+    }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(-1);
-    if (UI::Combo("##guardweapon", &weaponSel, weaponName, nullptr, (int)weapons.size(), 12) && !weapons.empty())
-        g_toggles.guardWeapon = Game::kWeapons[weapons[weaponSel]].id;
-    UI::Register(T("Bodyguard weapon"));
+    if (ImGui::GetCursorScreenPos().x + ImGui::GetFrameHeight() * 1.4f > maxX) ImGui::NewLine();
+    if (Chip("##addweapon", nullptr, true)) ImGui::OpenPopup("##guardweaponpick");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", T("Add a weapon. A bodyguard carries one of each type: a new one replaces the one of the same type."));
+    if (removeId) {
+        auto& v = g_toggles.guardWeapons;
+        v.erase(std::remove(v.begin(), v.end(), removeId), v.end());
+    }
+    if (ImGui::BeginPopup("##guardweaponpick")) {
+        for (int c = Game::kHandgun; c <= Game::kHeavy; ++c) {
+            bool header = false;
+            for (int i = 0; i < Game::kWeaponCount; ++i) {
+                const Game::WeaponEntry& w = Game::kWeapons[i];
+                if (w.cat != c || (w.episode >= 0 && w.episode != g_live.episode)) continue;
+                if (std::find(chosen.begin(), chosen.end(), i) != chosen.end()) continue;
+                if (!header) { header = true; ImGui::TextDisabled("%s", T(Game::kWeaponCategories[c])); }
+                ImGui::PushID(i);
+                if (ImGui::Selectable(T(w.name))) {
+                    // Same type already there: the new one takes its place.
+                    auto& v = g_toggles.guardWeapons;
+                    for (int j : chosen) if (Game::kWeapons[j].cat == c) v.erase(std::remove(v.begin(), v.end(), Game::kWeapons[j].id), v.end());
+                    v.push_back(w.id);
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndPopup();
+    }
+    if (chosen.empty()) ImGui::TextDisabled("%s", T("No weapons: they'll fight with their fists."));
 
     Toggle(T("Invincible bodyguards"), &g_toggles.guardGod, T("Your bodyguards can't be hurt."));
 
     ImGui::BeginDisabled(!g_live.inGame || g_live.guards >= Game::kMaxBodyguards);
     if (UI::Button(T("Add bodyguard"), ImVec2(HalfWidth(), 0))) {
         uint32_t m = g_toggles.guardModel ? (uint32_t)g_toggles.guardModel : Game::Hash("M_Y_Swat");
-        int w = g_toggles.guardWeapon;
-        Features::Queue([m, w] { Game::AddBodyguard(m, w); });
+        std::vector<int> ids;
+        for (int i : chosen) ids.push_back(Game::kWeapons[i].id);
+        Features::Queue([m, ids] { Game::AddBodyguard(m, ids); });
     }
     UI::Hint(T("Spawns an armed bodyguard who follows you, gets in your car and fights for you. They leave when a mission starts."));
     ImGui::EndDisabled();
