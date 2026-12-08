@@ -6,6 +6,7 @@
 #include "game.h"
 #include "i18n.h"
 #include "log.h"
+#include "mem.h"
 #include "menu.h"
 #include "theme.h"
 #include "update.h"
@@ -192,6 +193,7 @@ void Unload(bool* menuWasOpen)
 {
     *menuWasOpen = Menu::IsOpen();
     Update::Stop();                        // its thread runs code in this DLL
+    Game::RestoreWeaponTuning();           // the next core starts from the game's own weapon data
     if (!g_ready) return;
     Config::GiveHandoff();
     Blur::Release();
@@ -221,5 +223,6 @@ extern "C" __declspec(dllexport) const CoreApi* RiffedCore_Init(const HostApi* h
     Config::Init();
     Config::TakeHandoff();                // hot reload: the state the previous core had
     Update::Start();
+    Mem::Init();
     return &kApi;
 }

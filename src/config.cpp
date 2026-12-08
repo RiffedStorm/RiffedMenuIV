@@ -28,6 +28,13 @@ std::vector<Entry>& Table()
     B("infiniteArmour", g.infiniteArmour); B("neverTired", g.neverTired); B("freezeWanted", g.freezeWanted); I("frozenWanted", g.frozenWanted);
     B("regenHealth", g.regenHealth); B("regenArmour", g.regenArmour); I("regenRate", g.regenRate); F("noclipSpeed", g.noclipSpeed);
     I("bodyguardModel", g.guardModel); B("bodyguardGod", g.guardGod);
+    B("drunkWalk", g.drunkWalk); F("drunkLevel", g.drunkLevel);
+    // Missions, weapon tuning, aimbot
+    B("friendliesGod", g.friendliesGod); B("skipCutscenes", g.skipCutscenes);
+    B("fastReload", g.fastReload); B("rapidFire", g.rapidFire); B("perfectAim", g.perfectAim); F("damageMult", g.damageMult);
+    B("aimbot", g.aimbot); F("aimFov", g.aimFov); F("aimSmooth", g.aimSmooth); F("aimDistance", g.aimDist); I("aimBone", g.aimBone);
+    B("aimEnemies", g.aimEnemies); B("aimCops", g.aimCops); B("aimOthers", g.aimOthers); B("aimVisible", g.aimVisible);
+    t.push_back({ "aimCalibration", K::Str, g.aimCal, (int)sizeof(g.aimCal) });
     B("seatbelt", g.seatbelt); B("stayOnBike", g.stayOnBike); B("ignoredByAll", g.ignoredByAll); B("invisible", g.invisible); B("noDrown", g.noDrown);
     // Vehicle
     B("vehicleGod", g.vehicleGod); B("autoRepair", g.autoRepair); B("spawnInside", g.spawnInside); B("autoFlip", g.autoFlip); B("keepClean", g.keepClean); B("boostKeyOn", g.boostKeyOn); I("headlights", g.headlights); F("headlightBrightness", g.lightBoost); B("safeModel", g.safeModel); B("keepWeaponsBusted", g.keepWeaponsBusted);
@@ -203,6 +210,7 @@ void ResetOptions()
     fresh.language = g_toggles.language;
     fresh.favorites = g_toggles.favorites;
     fresh.favSkins = g_toggles.favSkins;
+    memcpy(fresh.aimCal, g_toggles.aimCal, sizeof(fresh.aimCal));   // a measurement of the game, not an option
     g_toggles = fresh;
     g_current.clear();      // no longer that config, so autosave can't write these defaults into it
 }

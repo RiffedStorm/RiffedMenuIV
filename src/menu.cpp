@@ -7,6 +7,7 @@
 #include "icons.h"
 #include "locations.h"
 #include "log.h"
+#include "mem.h"
 #include "scripthook.h"
 #include "theme.h"
 #include "update.h"
@@ -349,6 +350,16 @@ static void TabPlayer()
     ImGui::SetNextItemWidth(-1);
     UI::SliderFloat("##ncspeed", &g_toggles.noclipSpeed, 1.0f, 100.0f, T("Speed %.0f"));
     UI::Register(T("Noclip speed"));
+
+    SectionTitle(T("Drunk"));
+    Toggle(T("Drunk"), &g_toggles.drunk, T("The swaying camera from a night out. Turns off by itself when you restart the game."));
+    UI::BeginSub(g_toggles.drunk);
+    Toggle(T("Stumble when walking"), &g_toggles.drunkWalk, T("On foot you stagger and sometimes fall, and steer yourself like after a date. Off: only the camera sways."));
+    ImGui::SetNextItemWidth(-1);
+    float drunkPct = g_toggles.drunkLevel * 100.0f;
+    if (UI::SliderFloat("##drunklevel", &drunkPct, 10.0f, 100.0f, T("Camera sway %.0f%%"))) g_toggles.drunkLevel = drunkPct / 100.0f;
+    UI::Register(T("Camera sway"));
+    UI::EndSub();
 
     SectionTitle(T("Regeneration"));
     if (ImGui::BeginTable("##regen", 2)) {
@@ -707,6 +718,22 @@ static void TabWeapons()
     if (UI::Button(T("Refill ammo"), ImVec2(HalfWidth(), 0))) { Features::Queue(Game::RefillAmmo); Notify("%s", T("Ammo refilled")); }
     ImGui::SameLine();
     if (UI::Button(T("Remove all weapons"), ImVec2(-1, 0), UI::Danger)) { Features::Queue(Game::RemoveAllWeapons); Notify("%s", T("All weapons removed")); }
+
+    SectionTitle(T("Weapon tuning"));
+    bool tuneOk = Mem::WeaponInfoOk();
+    ImGui::BeginDisabled(!tuneOk);
+    if (ImGui::BeginTable("##tune", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Fast reload"), &g_toggles.fastReload, T("Reloading takes a quarter of the time."));
+        ImGui::TableNextColumn(); Toggle(T("Rapid fire"), &g_toggles.rapidFire, T("Guns fire about three times as fast."));
+        ImGui::TableNextColumn(); Toggle(T("Perfect accuracy"), &g_toggles.perfectAim, T("No bullet spread: shots land where the crosshair points."));
+        ImGui::EndTable();
+    }
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##dmgmult", &g_toggles.damageMult, 1.0f, 10.0f, T("Damage %.1fx"));
+    UI::Register(T("Damage multiplier"));
+    ImGui::EndDisabled();
+    if (tuneOk) ImGui::TextWrapped("%s", T("These change the weapons themselves, so other people's guns change too."));
+    else ImGui::TextDisabled("%s", T("Not available: the game's weapon data wasn't found."));
 
     SectionTitle(T("Packs"));
     if (UI::Button(T("Gangster pack"), ImVec2(HalfWidth(), 0))) { Features::Queue([] { Game::GivePack(0); }); Notify(T("Got %s"), T("Gangster pack")); }
@@ -1124,6 +1151,85 @@ static void TabWorld()
     }
 }
 
+// ---------------------------------------------------------------------------
+// Combat
+// ---------------------------------------------------------------------------
+static void TabCombat()
+{
+    SectionTitle(T("Aimbot"));
+    Toggle(T("Aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), the camera turns onto the target nearest the crosshair."));
+    if (g_toggles.aimbot) {
+        int st = Game::Combat::CalibrationState();
+        if (st == Game::Combat::kCalReady) {
+            ImGui::TextDisabled("%s", T("Ready."));
+        } else if (st == Game::Combat::kCalSearching) {
+            ImGui::TextWrapped(T("Setting up: aim a gun and look around in every direction for a few seconds (%d%%)."), Game::Combat::CalibrationProgress());
+        } else {
+            ImGui::TextWrapped("%s", T("Setting up starts when you aim a gun on foot."));
+        }
+    }
+    UI::BeginSub(g_toggles.aimbot);
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##aimfov", &g_toggles.aimFov, 2.0f, 45.0f, T("Aim area %.0f degrees"));
+    UI::Register(T("Aim area"));
+    UI::Hint(T("How far from the crosshair a target can be."));
+    ImGui::SetNextItemWidth(-1);
+    float smooth = g_toggles.aimSmooth * 100.0f;
+    if (UI::SliderFloat("##aimsmooth", &smooth, 0.0f, 95.0f, T("Smoothness %.0f%%"))) g_toggles.aimSmooth = smooth / 100.0f;
+    UI::Register(T("Smoothness"));
+    UI::Hint(T("0% snaps onto the target at once; higher turns the camera more slowly."));
+    ImGui::SetNextItemWidth(-1);
+    UI::SliderFloat("##aimdist", &g_toggles.aimDist, 20.0f, 300.0f, T("Range %.0f m"));
+    UI::Register(T("Range"));
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(T("Aim at:"));
+    ImGui::SameLine();
+    float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (UI::Button(T("Head"), ImVec2(bw, 0), g_toggles.aimBone == 0 ? UI::Primary : UI::Secondary)) g_toggles.aimBone = 0;
+    ImGui::SameLine();
+    if (UI::Button(T("Body"), ImVec2(-1, 0), g_toggles.aimBone == 1 ? UI::Primary : UI::Secondary)) g_toggles.aimBone = 1;
+    UI::Register(T("Aim at"));
+
+    if (ImGui::BeginTable("##aimwho", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Enemies"), &g_toggles.aimEnemies, T("Mission enemies (red on the map) and anyone who hurt you."));
+        ImGui::TableNextColumn(); Toggle(T("Police"), &g_toggles.aimCops, T("Police officers and NOOSE."));
+        ImGui::TableNextColumn(); Toggle(T("Everyone else"), &g_toggles.aimOthers, T("People on the street. Partners and bodyguards are never targets."));
+        ImGui::TableNextColumn(); Toggle(T("Only visible targets"), &g_toggles.aimVisible, T("Skips people behind walls."));
+        ImGui::EndTable();
+    }
+    if (Game::Combat::CalibrationState() == Game::Combat::kCalReady) {
+        if (UI::Button(T("Set up again"), ImVec2(-1, 0))) Features::Queue(Game::Combat::ResetCalibration);
+        UI::Hint(T("Forgets where the camera keeps its angles and looks for them again the next time you aim."));
+    }
+    UI::EndSub();
+}
+
+// ---------------------------------------------------------------------------
+// Missions
+// ---------------------------------------------------------------------------
+static void TabMissions()
+{
+    SectionTitle(T("Current mission"));
+    const char* name = Game::MissionName();
+    if (*name) ImGui::Text(T("Mission script: %s"), name);
+    else ImGui::TextDisabled("%s", T("No mission running."));
+
+    SectionTitle(T("Help"));
+    ImGui::BeginDisabled(!g_live.inGame);
+    if (UI::Button(T("Teleport to objective"), ImVec2(HalfWidth(), 0))) Features::Queue(Game::TeleportToObjective);
+    UI::Hint(T("Takes you to the mission's destination on the map, or to the person or car you have to reach."));
+    ImGui::SameLine();
+    if (UI::Button(T("Kill mission enemies"), ImVec2(-1, 0))) Features::Queue(Game::KillMissionEnemies);
+    UI::Hint(T("Kills everyone with a red marker on the map, including the people in red-marked cars."));
+    ImGui::EndDisabled();
+    if (ImGui::BeginTable("##mtoggles", 2)) {
+        ImGui::TableNextColumn(); Toggle(T("Invincible friendlies"), &g_toggles.friendliesGod, T("Your mission partners (blue or green on the map) and the people following you can't be hurt."));
+        ImGui::TableNextColumn(); Toggle(T("Skip cutscenes"), &g_toggles.skipCutscenes, T("Ends cutscenes as soon as they start. Experimental."));
+        ImGui::EndTable();
+    }
+}
+
 static void TabSettings()
 {
     if (!UI::BeginChild("##setscroll")) { UI::EndChild(); return; }
@@ -1205,6 +1311,21 @@ static void TabSettings()
     ImGui::Text(T("Game ticks: %u"), g_live.ticks);
     ImGui::Text(T("FPS: %.0f"), ImGui::GetIO().Framerate);
     ImGui::Text(T("Menu build: %s"), __DATE__ " " __TIME__);
+    {
+        static double at = -10;
+        static bool ok[6] = {};
+        if (ImGui::GetTime() - at > 1.0) {
+            at = ImGui::GetTime();
+            std::vector<Mem::ScriptThread> th;
+            ok[0] = Mem::PedPool(); ok[1] = Mem::VehiclePool(); ok[2] = Mem::CamPool();
+            ok[3] = Mem::Threads(th) && !th.empty(); ok[4] = Mem::Globals(); ok[5] = Mem::WeaponInfoOk();
+        }
+        static const char* const names[6] = { "characters", "vehicles", "cameras", "scripts", "story variables", "weapons" };
+        std::string missing;
+        for (int i = 0; i < 6; ++i) if (!ok[i]) { if (!missing.empty()) missing += ", "; missing += T(names[i]); }
+        if (missing.empty()) ImGui::TextWrapped("%s", T("Game memory: everything found"));
+        else ImGui::TextWrapped(T("Game memory: not found: %s"), missing.c_str());
+    }
     ImGui::TextWrapped(T("Log: %sRiffedMenuIV.log"), GameDir().c_str());
     UI::EndChild();
 }
@@ -1220,8 +1341,10 @@ static const Page kPages[] = {
     { "Player",   Icons::Player,   TabPlayer,   true },
     { "Vehicle",  Icons::Vehicle,  TabVehicle,  true },
     { "Weapons",  Icons::Weapons,  TabWeapons,  true },
+    { "Combat",   Icons::Combat,   TabCombat,   true },
     { "Outfit",   Icons::Outfit,   TabOutfit,   true },
     { "Teleport", Icons::Teleport, TabTeleport, true },
+    { "Missions", Icons::Missions, TabMissions, true },
     { "World",    Icons::World,    TabWorld,    true },
     { "Settings", Icons::Settings, TabSettings, false },
 };

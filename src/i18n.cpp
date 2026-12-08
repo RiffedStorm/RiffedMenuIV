@@ -355,6 +355,63 @@ const Pair kPolish[] = {
     { "Log: %sRiffedMenuIV.log", "Log: %sRiffedMenuIV.log" },
     { "Menu build: %s", "Kompilacja menu: %s" },
     { "Menu updated", "Menu zaktualizowane" },
+
+    // Game memory (Diagnostics)
+    { "Game memory: everything found", "Pamięć gry: wszystko znalezione" },
+    { "Game memory: not found: %s", "Pamięć gry: nie znaleziono: %s" },
+    { "characters", "postacie" }, { "vehicles", "pojazdy" }, { "cameras", "kamery" }, { "scripts", "skrypty" },
+    { "story variables", "zmienne fabuły" }, { "weapons", "broń" },
+
+    // Drunk
+    { "Drunk", "Pijany" },
+    { "The swaying camera from a night out. Turns off by itself when you restart the game.", "Bujająca się kamera jak po imprezie. Wyłącza się sama po ponownym uruchomieniu gry." },
+    { "Stumble when walking", "Zataczanie się" },
+    { "On foot you stagger and sometimes fall, and steer yourself like after a date. Off: only the camera sways.", "Pieszo zataczasz się, czasem przewracasz i sam się prowadzisz, jak po randce. Wyłączone: buja się tylko kamera." },
+    { "Camera sway %.0f%%", "Bujanie kamery %.0f%%" }, { "Camera sway", "Bujanie kamery" },
+
+    // Weapon tuning
+    { "Weapon tuning", "Ulepszenia broni" },
+    { "Fast reload", "Szybkie przeładowanie" }, { "Reloading takes a quarter of the time.", "Przeładowanie trwa cztery razy krócej." },
+    { "Rapid fire", "Szybki ogień" }, { "Guns fire about three times as fast.", "Broń strzela mniej więcej trzy razy szybciej." },
+    { "Perfect accuracy", "Idealna celność" }, { "No bullet spread: shots land where the crosshair points.", "Bez rozrzutu: pociski trafiają tam, gdzie celownik." },
+    { "Damage %.1fx", "Obrażenia %.1fx" }, { "Damage multiplier", "Mnożnik obrażeń" },
+    { "These change the weapons themselves, so other people's guns change too.", "To zmienia samą broń, więc broń innych postaci też się zmienia." },
+    { "Not available: the game's weapon data wasn't found.", "Niedostępne: nie znaleziono danych broni w grze." },
+
+    // Combat
+    { "Combat", "Walka" }, { "Aimbot", "Aimbot" },
+    { "While you aim a gun (right mouse button, on foot), the camera turns onto the target nearest the crosshair.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), kamera obraca się na cel najbliżej celownika." },
+    { "Ready.", "Gotowe." },
+    { "Setting up: aim a gun and look around in every direction for a few seconds (%d%%).", "Przygotowanie: wyceluj z broni i rozejrzyj się na wszystkie strony przez kilka sekund (%d%%)." },
+    { "Setting up starts when you aim a gun on foot.", "Przygotowanie zacznie się, gdy wycelujesz z broni pieszo." },
+    { "Aim area %.0f degrees", "Obszar celowania %.0f stopni" }, { "Aim area", "Obszar celowania" },
+    { "How far from the crosshair a target can be.", "Jak daleko od celownika może być cel." },
+    { "Smoothness %.0f%%", "Płynność %.0f%%" }, { "Smoothness", "Płynność" },
+    { "0% snaps onto the target at once; higher turns the camera more slowly.", "0% od razu przeskakuje na cel; więcej obraca kamerę wolniej." },
+    { "Range %.0f m", "Zasięg %.0f m" }, { "Range", "Zasięg" },
+    { "Aim at:", "Celuj w:" }, { "Aim at", "Celuj w" }, { "Body", "Tułów" },
+    { "Enemies", "Wrogowie" }, { "Mission enemies (red on the map) and anyone who hurt you.", "Wrogowie z misji (czerwoni na mapie) i każdy, kto cię zranił." },
+    { "Police", "Policja" }, { "Police officers and NOOSE.", "Policjanci i NOOSE." },
+    { "Everyone else", "Wszyscy inni" }, { "People on the street. Partners and bodyguards are never targets.", "Ludzie na ulicy. Partnerzy i ochroniarze nigdy nie są celem." },
+    { "Only visible targets", "Tylko widoczne cele" }, { "Skips people behind walls.", "Pomija ludzi za ścianami." },
+    { "Set up again", "Przygotuj ponownie" },
+    { "Forgets where the camera keeps its angles and looks for them again the next time you aim.", "Zapomina, gdzie kamera trzyma swoje kąty, i szuka ich znowu przy następnym celowaniu." },
+
+    // Missions
+    { "Missions", "Misje" }, { "Current mission", "Bieżąca misja" },
+    { "Mission script: %s", "Skrypt misji: %s" }, { "No mission running.", "Żadna misja nie trwa." },
+    { "Help", "Pomoc" },
+    { "Teleport to objective", "Do celu misji" },
+    { "Takes you to the mission's destination on the map, or to the person or car you have to reach.", "Przenosi cię do celu misji na mapie albo do osoby lub auta, do których masz dotrzeć." },
+    { "Kill mission enemies", "Zabij wrogów z misji" },
+    { "Kills everyone with a red marker on the map, including the people in red-marked cars.", "Zabija wszystkich z czerwonym znacznikiem na mapie, także ludzi w oznaczonych na czerwono autach." },
+    { "Invincible friendlies", "Nieśmiertelni sojusznicy" },
+    { "Your mission partners (blue or green on the map) and the people following you can't be hurt.", "Twoi partnerzy z misji (niebiescy lub zieloni na mapie) i ludzie, którzy za tobą idą, nie mogą zostać zranieni." },
+    { "Skip cutscenes", "Pomijaj przerywniki" }, { "Ends cutscenes as soon as they start. Experimental.", "Kończy przerywniki filmowe zaraz po starcie. Eksperymentalne." },
+    { "No mission objective on the map", "Brak celu misji na mapie" },
+    { "Teleported to the objective", "Przeniesiono do celu misji" },
+    { "Enemies killed: %d", "Zabici wrogowie: %d" },
+    { "No mission enemies on the map", "Brak wrogów z misji na mapie" },
 };
 
 const std::unordered_map<std::string, const char*>& Table()

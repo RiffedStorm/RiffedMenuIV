@@ -482,7 +482,12 @@ void TickSpawn()
 
 } // namespace
 
-void FullHealth() { if (g_ped) NATIVE(void, SET_CHAR_HEALTH, g_ped, 200u); }
+int PlayerPed() { return g_ped; }
+int PlayerIndex() { return g_player; }
+int PlayerVehicle() { return g_veh; }
+bool GameFocused() { return GameHasKeys(); }
+
+void FullHealth(){ if (g_ped) NATIVE(void, SET_CHAR_HEALTH, g_ped, 200u); }
 
 void FullArmour()
 {
@@ -537,6 +542,12 @@ void StartTeleport(float x, float y, float z, bool exactZ, float heading, const 
     g_tp.since = GetTickCount();
     Freeze(g_tp.entity, g_tp.car, true);
     PlaceEntity(g_tp.entity, g_tp.car, x, y, exactZ ? z : 200.0f);   // high up while the ground loads
+}
+
+void StartTeleportTo(float x, float y, float z, bool exactZ, const char* done)
+{
+    if (g_tp.active || !g_ped) return;
+    StartTeleport(x, y, z, exactZ, -1, done);
 }
 
 void TickTeleport()
@@ -856,6 +867,91 @@ void Ragdoll()
     // As the story does (ray4.sco): 4 seconds, then the player gets up by himself.
     NATIVE(void, UNLOCK_RAGDOLL, g_ped, true);
     NATIVE(void, SWITCH_PED_TO_RAGDOLL, g_ped, 0, 4000, true, true, true, false);
+}
+
+// Drunk, as after a night out in the story (go_on_date.sco): the swaying drunk camera, and on foot
+// the stumbling walk - a ragdoll running NaturalMotion's drunk behaviour (message 79) that the
+// player steers (GIVE_PLAYER_RAGDOLL_CONTROL). One ragdoll lasts at most ~65 s and ends when he
+// falls, so it's started again whenever it ends. Not saved: the game always starts sober.
+namespace {
+void StartDrunkWalk()
+{
+    NATIVE(void, SWITCH_PED_TO_RAGDOLL, g_ped, 0, 65000, true, true, true, false);
+    NATIVE(void, CREATE_NM_MESSAGE, true, 79);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 89, 8.7f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 98, 0.6f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 81, 8.4f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 82, 0.7f);
+    NATIVE(void, SET_NM_MESSAGE_INT, 85, 65535);
+    NATIVE(void, SET_NM_MESSAGE_BOOL, 95, true);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 101, 0.8f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 102, 999.0f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 84, 1.4f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 83, 1.95f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 94, 1.0f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 110, 0.0f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 111, 0.1f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 112, 0.1f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 108, 0.0f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 113, 0.6f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 109, 0.2f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 91, 0.1f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 93, 0.1f);
+    NATIVE(void, SET_NM_MESSAGE_FLOAT, 106, -0.3f);
+    NATIVE(void, SEND_NM_MESSAGE, g_ped);
+    NATIVE(void, GIVE_PLAYER_RAGDOLL_CONTROL, g_player, true);
+}
+
+void StopDrunkWalk()
+{
+    if (!NATIVE(bool, IS_PED_RAGDOLL, g_ped)) return;
+    NATIVE(void, CREATE_NM_MESSAGE, false, 79);
+    NATIVE(void, SEND_NM_MESSAGE, g_ped);
+    NATIVE(void, SWITCH_PED_TO_ANIMATED, g_ped, false);
+}
+}
+
+void TickDrunk()
+{
+    static bool was = false, walking = false;
+    static float camLevel = -1;
+    static DWORD camAt = 0, walkEnded = 0;
+    DWORD now = GetTickCount();
+    bool on = g_toggles.drunk && g_ped && !NATIVE(bool, IS_CHAR_DEAD, g_ped);
+    float level = std::clamp(g_toggles.drunkLevel, 0.1f, 1.0f);
+    if (on) {
+        // The drunk camera wears off by itself (the date sets 2-5 minutes): renewed every minute.
+        if (!was || level != camLevel || now - camAt > 60000) {
+            int cam = 0;
+            NATIVE(void, GET_ROOT_CAM, &cam);
+            NATIVE(void, SET_DRUNK_CAM, cam, level, 120000);
+            camLevel = level;
+            camAt = now;
+        }
+        if (!was) { NATIVE(void, SET_PED_IS_DRUNK, g_ped, true); Log("Drunk: on (camera %.2f)", level); }
+        bool ragdoll = NATIVE(bool, IS_PED_RAGDOLL, g_ped);
+        if (walking && !ragdoll) { walking = false; walkEnded = now; }
+        // On foot: stumble again half a second after the last stumble ended (fell over, got up).
+        if (g_toggles.drunkWalk && !g_veh && !walking && !ragdoll && now - walkEnded > 500 &&
+            !NATIVE(bool, IS_CHAR_INJURED, g_ped) && !NATIVE(bool, IS_CHAR_IN_WATER, g_ped)) {
+            StartDrunkWalk();
+            walking = true;
+        }
+        if (walking && (!g_toggles.drunkWalk || g_veh)) { StopDrunkWalk(); walking = false; }
+    } else if (was) {
+        int cam = 0;
+        NATIVE(void, GET_ROOT_CAM, &cam);
+        NATIVE(void, SET_DRUNK_CAM, cam, 0.0f, 0);
+        if (g_ped) {
+            NATIVE(void, SET_PED_IS_DRUNK, g_ped, false);
+            if (walking) StopDrunkWalk();
+            NATIVE(void, GIVE_PLAYER_RAGDOLL_CONTROL, g_player, false);
+        }
+        walking = false;
+        camLevel = -1;
+        Log("Drunk: off");
+    }
+    was = on;
 }
 
 void EnterNearestVehicle()
@@ -1497,6 +1593,12 @@ void TickBodyguards()
 }
 }
 
+bool IsBodyguard(int ped)
+{
+    for (int i = 0; i < g_guardCount; ++i) if (g_guards[i].ped == ped) return true;
+    return false;
+}
+
 void AddBodyguard(uint32_t model, const std::vector<int>& weapons)
 {
     if (!g_ped) return;
@@ -1557,7 +1659,11 @@ void Tick()
             TickModel();
             TickTeleport();
             TickBodyguards();
+            TickDrunk();
+            TickMission();
+            Combat::Tick();
         }
+        TickWeaponTuning();
         TickWorld(live);
 
         unsigned hp = 0, ar = 0, w = 0;

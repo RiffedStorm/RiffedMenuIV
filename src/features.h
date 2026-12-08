@@ -38,6 +38,31 @@ struct Toggles {
     std::vector<int> guardWeapons = { 15 };   // bodyguard weapon ids, one per type (default carbine rifle)
     bool  guardGod      = false;    // bodyguards can't be hurt
     float noclipSpeed   = 15.0f;    // m/s, Shift x4
+    bool  drunk         = false;    // not saved: the game always starts sober
+    bool  drunkWalk     = true;     // also stumble on foot (player-steered ragdoll), not just the camera
+    float drunkLevel    = 0.45f;    // drunk camera strength (the dates use 0.2-0.7)
+
+    // Missions
+    bool  friendliesGod = false;    // partners (blue/green blips, your group) can't be hurt
+    bool  skipCutscenes = false;    // stop cutscenes as soon as they start
+
+    // Weapon tuning (the game's weapon table: applies to everyone's guns)
+    bool  fastReload    = false;
+    bool  rapidFire     = false;
+    bool  perfectAim    = false;    // no spread
+    float damageMult    = 1.0f;     // 1-10
+
+    // Aimbot
+    bool  aimbot        = false;
+    float aimFov        = 15.0f;    // degrees around the crosshair
+    float aimSmooth     = 0.5f;     // 0 snaps at once, 0.95 turns slowly
+    float aimDist       = 120.0f;   // metres
+    int   aimBone       = 0;        // 0 head, 1 chest
+    bool  aimEnemies    = true;     // mission enemies (red blips) and anyone who hurt you
+    bool  aimCops       = true;
+    bool  aimOthers     = false;    // everyone else
+    bool  aimVisible    = true;     // only targets you can see
+    char  aimCal[64]    = "";       // where the aiming camera keeps its angles (found by calibration)
 
     // Vehicle
     bool vehicleGod     = false;

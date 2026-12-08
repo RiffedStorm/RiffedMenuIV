@@ -18,6 +18,39 @@ const VehicleEntry* VehicleByHash(uint32_t hash);
 
 void Tick();                              // once per game frame
 
+// The player as the current tick sees it (script thread). 0 / -1 when there is none.
+int PlayerPed();
+int PlayerIndex();
+int PlayerVehicle();
+bool GameFocused();                       // the game window is in front and the menu is closed
+void StartTeleportTo(float x, float y, float z, bool exactZ, const char* doneMessage);
+
+// Map blips (script thread). GET_FIRST/NEXT_BLIP_INFO_ID walk the blips of one sprite.
+struct BlipInfo { int blip, sprite, type, colour, entity; float x, y, z; };
+enum BlipType { kBlipCar = 1, kBlipChar = 2, kBlipObject = 3, kBlipCoord = 4 };
+void ScanBlips(std::vector<BlipInfo>& out);
+bool FriendlyBlipColour(int colour);       // blue and green: partners, friends
+
+// Missions tab (mission.cpp).
+void TickMission();                       // friendlies, cutscene skip, mission name
+void TeleportToObjective();
+void KillMissionEnemies();
+const char* MissionName();                // script name of the running mission ("" none), any thread
+
+// Drunk (game.cpp), weapon tuning (weapontune.cpp), aimbot (combat.cpp).
+void TickDrunk();
+void TickWeaponTuning();
+void RestoreWeaponTuning();               // put the game's own weapon data back (core unload)
+namespace Combat {
+void Tick();
+// Calibration of the aiming camera: the game keeps the camera's angles in memory that no native
+// reaches. While the player aims around, Tick() looks for the fields that follow the view.
+enum CalState { kCalNone, kCalSearching, kCalReady, kCalUnavailable };
+int  CalibrationState();
+int  CalibrationProgress();               // 0-100
+void ResetCalibration();
+}
+
 // Actions, called from queued lambdas (script thread).
 void FullHealth();
 void FullArmour();
@@ -77,6 +110,7 @@ constexpr int kMaxBodyguards = 7;
 void AddBodyguard(uint32_t model, const std::vector<int>& weapons);   // waits for the model over the next frames; first weapon in hand
 void DismissBodyguards();                         // they leave the group and walk off
 int  BodyguardCount();                            // alive + still loading
+bool IsBodyguard(int ped);
 
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
