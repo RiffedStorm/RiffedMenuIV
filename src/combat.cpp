@@ -137,9 +137,7 @@ bool Allowed(int me, int ped)
     int car = 0;
     if (!g_enemyCars.empty() && NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped)) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
     if (g_enemyBlips.count(ped) || attacker || (car && g_enemyCars.count(car))) return g_toggles.aimEnemies;
-    unsigned type = 0;
-    NATIVE(void, GET_PED_TYPE, ped, &type);
-    if (type == 6) return g_toggles.aimCops;
+    if (IsCop(ped)) return g_toggles.aimCops;
     return g_toggles.aimOthers;
 }
 
@@ -194,16 +192,14 @@ void Publish(const float* p)
 void Pick(int me, const View& v)
 {
     RefreshBlips();
-    Mem::Pool* pool = Mem::PedPool();
-    if (!pool) return;
+    static std::vector<int> peds;
+    CollectPeds(peds);
     float cosFov = cosf(std::clamp(g_toggles.aimFov, 1.0f, 90.0f) / kDeg);
     Target best{};
     int seen = 0, notAllowed = 0, hidden = 0;   // why nobody was picked, for the log
     float bestScore = 1e9f;
-    for (int i = 0; i < pool->size; ++i) {
-        if (!Mem::PoolSlot(pool, i)) continue;
-        int ped = Mem::PoolHandle(pool, i);
-        if (ped == me || !NATIVE(bool, DOES_CHAR_EXIST, ped) || NATIVE(bool, IS_CHAR_DEAD, ped) || NATIVE(bool, IS_CHAR_INJURED, ped)) continue;
+    for (int ped : peds) {
+        if (ped == me || NATIVE(bool, IS_CHAR_DEAD, ped) || NATIVE(bool, IS_CHAR_INJURED, ped)) continue;
         // Rough check on the body position first (cheap), then the exact aim point.
         float body[3] = {};
         CharPosition(ped, body);

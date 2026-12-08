@@ -5,7 +5,6 @@
 #include "game.h"
 #include "features.h"
 #include "log.h"
-#include "mem.h"
 #include "scripthook.h"
 #include "theme.h"
 #include "imgui.h"
@@ -76,9 +75,7 @@ Kind Classify(int me, int ped, int group, bool inCar)
     int car = 0;
     if (inCar && !g_enemyCars.empty()) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
     if (g_enemyBlips.count(ped) || (a != g_attackers.end() && now - a->second < 30000) || (car && g_enemyCars.count(car))) return kEnemy;
-    unsigned type = 0;
-    NATIVE(void, GET_PED_TYPE, ped, &type);
-    return type == 6 ? kCop : kOther;
+    return IsCop(ped) ? kCop : kOther;
 }
 
 bool Wanted(Kind k)
@@ -120,24 +117,24 @@ void Tick()
 {
     Frame f;
     int me = g_toggles.esp ? PlayerPed() : 0;
-    Mem::Pool* pool = Mem::PedPool();
-    if (me && pool && Combat::GameView(f.pos, f.fwd, &f.fov)) {
+    if (me && Combat::GameView(f.pos, f.fwd, &f.fov)) {
         f.ok = true;
         f.at = GetTickCount();
         RefreshBlips();
         int group = 0;
         NATIVE(void, GET_PLAYER_GROUP, PlayerIndex(), &group);
         float range = std::clamp(g_toggles.espRange, 10.0f, 500.0f);
-        for (int i = 0; i < pool->size; ++i) {
-            if (!Mem::PoolSlot(pool, i)) continue;
-            int ped = Mem::PoolHandle(pool, i);
-            if (ped == me || !NATIVE(bool, DOES_CHAR_EXIST, ped) || NATIVE(bool, IS_CHAR_DEAD, ped)) continue;
+        static std::vector<int> peds;
+        CollectPeds(peds);
+        for (int ped : peds) {
+            if (ped == me) continue;
             float c[3] = {};
+            if (NATIVE(bool, IS_CHAR_DEAD, ped)) continue;
             bool inCar = CharPosition(ped, c);
             float d[3] = { c[0] - f.pos[0], c[1] - f.pos[1], c[2] - f.pos[2] };
             float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             if (dist > range || dist < 0.5f) continue;
-            if (d[0] * f.fwd[0] + d[1] * f.fwd[1] + d[2] * f.fwd[2] < 0) continue;     // behind the camera
+            if (d[0] * f.fwd[0] + d[1] * f.fwd[1] + d[2] * f.fwd[2] < 0) continue;
             Kind k = Classify(me, ped, group, inCar);
             if (!Wanted(k)) continue;
             Person p{};

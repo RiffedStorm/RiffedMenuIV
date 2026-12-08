@@ -3,6 +3,7 @@
 #include "features.h"
 #include "i18n.h"
 #include "log.h"
+#include "mem.h"
 #include "menu.h"
 #include "scripthook.h"
 #include <windows.h>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <set>
 
 // Native signatures used here (GTA IV): handles (Player, Ped, Vehicle) are ints, "out"
 // arguments are pointers, floats travel as their bit pattern. Every native is looked up by
@@ -499,6 +501,65 @@ bool CharPosition(int ped, float* out)
     NATIVE(void, GET_CHAR_COORDINATES, ped, &out[0], &out[1], &out[2]);
     return false;
 }
+void CollectPeds(std::vector<int>& out)
+{
+    out.clear();
+    int me = g_ped;
+    std::set<int> seen;
+    auto add = [&](int ped) {
+        if (ped && ped != me && seen.insert(ped).second && NATIVE(bool, DOES_CHAR_EXIST, ped)) out.push_back(ped);
+    };
+    if (Mem::Pool* pool = Mem::PedPool())
+        for (int i = 0; i < pool->size; ++i)
+            if (Mem::PoolSlot(pool, i)) add(Mem::PoolHandle(pool, i));
+    if (Mem::Pool* vp = Mem::VehiclePool())
+        for (int i = 0; i < vp->size; ++i) {
+            if (!Mem::PoolSlot(vp, i)) continue;
+            int car = Mem::PoolHandle(vp, i);
+            if (!NATIVE(bool, DOES_VEHICLE_EXIST, car)) continue;
+            int drv = 0;
+            NATIVE(void, GET_DRIVER_OF_CAR, car, &drv);
+            if (drv && !seen.count(drv)) {
+                static int logged = 0;
+                if (logged < 5) {
+                    ++logged;
+                    Mem::Pool* pp = Mem::PedPool();
+                    int slot = drv >> 8;
+                    Log("Ped list: driver %d of vehicle %d wasn't in the ped pool scan (slot %d, flags byte 0x%02X, pool size %d)",
+                        drv, car, slot, pp && slot < pp->size ? pp->flags[slot] : -1, pp ? pp->size : 0);
+                }
+            }
+            add(drv);
+            unsigned seats = 0;
+            NATIVE(void, GET_MAXIMUM_NUMBER_OF_PASSENGERS, car, &seats);
+            for (unsigned s = 0; s < seats && s < 8; ++s) {
+                if (NATIVE(bool, IS_CAR_PASSENGER_SEAT_FREE, car, s)) continue;
+                int p = 0;
+                NATIVE(void, GET_CHAR_IN_CAR_PASSENGER_SEAT, car, s, &p);
+                add(p);
+            }
+        }
+}
+
+bool IsCop(int ped)
+{
+    unsigned type = 0;
+    NATIVE(void, GET_PED_TYPE, ped, &type);
+    if (type == 6) return true;
+    static uint32_t models[12];
+    static int count = 0;
+    if (!count) {
+        const char* names[] = { "M_Y_COP", "M_M_FATCOP_01", "M_Y_COP_TRAFFIC", "M_Y_STROOPER", "M_Y_SWAT",
+                                "M_M_FBI", "M_Y_NHELIPILOT" };
+        for (const char* n : names) models[count++] = NATIVE(uint32_t, GET_HASH_KEY, (char*)n);
+    }
+    uint32_t m = 0;
+    NATIVE(void, GET_CHAR_MODEL, ped, &m);
+    for (int i = 0; i < count; ++i)
+        if (m == models[i]) return true;
+    return NATIVE(bool, IS_CHAR_IN_ANY_POLICE_VEHICLE, ped);
+}
+
 bool GameFocused() { return GameHasKeys(); }
 
 void FullHealth(){ if (g_ped) NATIVE(void, SET_CHAR_HEALTH, g_ped, 200u); }

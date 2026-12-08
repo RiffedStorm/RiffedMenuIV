@@ -122,6 +122,11 @@ bool IsBodyguard(int ped);
 // Where a character is, also inside a vehicle (GET_CHAR_COORDINATES doesn't follow them there: the
 // vehicle's position is used). Returns true if they're in a vehicle.
 bool CharPosition(int ped, float* out);
+// Every character around: the ped pool plus the occupants of every vehicle (some drivers and
+// passengers don't turn up in the ped pool scan). No duplicates; the player is left out.
+void CollectPeds(std::vector<int>& out);
+// Police: ped type 6, a police model (crews of helicopters/vans report other types) or sitting in a police vehicle.
+bool IsCop(int ped);
 
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
