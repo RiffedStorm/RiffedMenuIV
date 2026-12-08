@@ -105,6 +105,14 @@ void PollToggleKey()
         Features::NotifyToggle(T("Noclip"), g_toggles.noclip);
     }
     ncWas = nc;
+
+    // Vehicle boost, one per press. Skipped while noclip is on (Shift is its speed key there).
+    static bool bWas = true;
+    int bk = g_toggles.boostKey;
+    bool b = bk && bk != g_toggles.menuKey && bk != nk && (GetAsyncKeyState(bk) & 0x8000) != 0;
+    if (b && !bWas && !Menu::IsOpen() && !g_toggles.noclip && GetForegroundWindow() == g_hwnd)
+        Features::Queue(Game::BoostVehicle);
+    bWas = b;
 }
 
 void Frame(IDirect3DDevice9* dev, HWND hwnd, bool insideScene)

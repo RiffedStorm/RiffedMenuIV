@@ -290,6 +290,7 @@ const Pair kPolish[] = {
     { "Blurs the game behind the menu. Turn it off if the menu costs you frames.", "Rozmywa grę za menu. Wyłącz, jeśli menu obniża liczbę klatek." },
     { "Keys", "Klawisze" },
     { "Open menu", "Otwórz menu" },
+    { "Vehicle boost", "Przyspieszenie pojazdu" },
     { "Press a key...", "Naciśnij klawisz..." },
     { "Mouse side button 1", "Boczny przycisk myszy 1" },
     { "Mouse side button 2", "Boczny przycisk myszy 2" },

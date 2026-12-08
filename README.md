@@ -47,11 +47,12 @@ Then start the game, load a save and press **F4**.
 |---|---|
 | F4 | Open or close the menu |
 | F5 | Noclip on or off |
+| Left Shift | Vehicle boost (in a vehicle) |
 | W A S D | Noclip: move where the camera looks |
 | Space / Ctrl | Noclip: up / down |
 | Shift | Noclip: faster |
 
-You can change F4 and F5 in Settings.
+You can change these keys in Settings.
 
 ## Good to know
 

@@ -35,7 +35,7 @@ std::vector<Entry>& Table()
     B("lockWeather", g.lockWeather); I("lockedWeather", g.lockedWeather); B("aimSlowmo", g.aimSlowmo); F("aimSpeed", g.aimSpeed);
     F("trafficDensity", g.trafficDensity); F("pedDensity", g.pedDensity); F("parkedDensity", g.parkedDensity);   // gameSpeed isn't saved: the game always starts at normal speed
     // Interface
-    I("menuKey", g.menuKey); I("noclipKey", g.noclipKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
+    I("menuKey", g.menuKey); I("noclipKey", g.noclipKey); I("boostKey", g.boostKey); F("textScale", g.textScale); F("opacity", g.opacity); I("accent", g.accent);
     B("animations", g.animations); B("blur", g.blur); I("language", g.language); B("updateNotify", g.updateNotify); B("updatePeriodic", g.updatePeriodic);
     return t;
 }

@@ -963,6 +963,7 @@ static void TabSettings()
     SectionTitle(T("Keys"));
     Keybind(T("Open menu"), &g_toggles.menuKey);
     Keybind(T("Noclip"), &g_toggles.noclipKey);
+    Keybind(T("Vehicle boost"), &g_toggles.boostKey);
 
     SectionTitle(T("Updates"));
     UI::Checkbox(T("Tell me when a new version is out"), &g_toggles.updateNotify);
