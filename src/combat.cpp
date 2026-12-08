@@ -131,13 +131,13 @@ bool Allowed(int me, int ped)
     int g = 0;
     NATIVE(void, GET_PLAYER_GROUP, PlayerIndex(), &g);
     if (g && NATIVE(bool, IS_GROUP_MEMBER, ped, g)) return false;
+    if (IsCop(ped)) return g_toggles.aimCops;   // same groups as the ESP colours: police are always "Police"
     DWORD now = GetTickCount();
     if (NATIVE(bool, HAS_CHAR_BEEN_DAMAGED_BY_CHAR, me, ped, false)) g_attackers[ped] = now;
     bool attacker = g_attackers.count(ped) && now - g_attackers[ped] < 30000;
     int car = 0;
     if (!g_enemyCars.empty() && NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped)) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
     if (g_enemyBlips.count(ped) || attacker || (car && g_enemyCars.count(car))) return g_toggles.aimEnemies;
-    if (IsCop(ped)) return g_toggles.aimCops;
     return g_toggles.aimOthers;
 }
 

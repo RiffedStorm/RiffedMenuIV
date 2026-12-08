@@ -69,13 +69,14 @@ void RefreshBlips()
 Kind Classify(int me, int ped, int group, bool inCar)
 {
     if (g_friendBlips.count(ped) || IsBodyguard(ped) || (group && NATIVE(bool, IS_GROUP_MEMBER, ped, group))) return kFriend;
+    if (IsCop(ped)) return kCop;          // police stay blue, also after they shot the player
     DWORD now = GetTickCount();
     if (NATIVE(bool, HAS_CHAR_BEEN_DAMAGED_BY_CHAR, me, ped, false)) g_attackers[ped] = now;
     auto a = g_attackers.find(ped);
     int car = 0;
     if (inCar && !g_enemyCars.empty()) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
     if (g_enemyBlips.count(ped) || (a != g_attackers.end() && now - a->second < 30000) || (car && g_enemyCars.count(car))) return kEnemy;
-    return IsCop(ped) ? kCop : kOther;
+    return kOther;
 }
 
 bool Wanted(Kind k)
