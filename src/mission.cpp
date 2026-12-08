@@ -93,9 +93,11 @@ void TeleportToObjective()
     std::vector<BlipInfo> blips;
     ScanBlips(blips);
     float px = 0, py = 0, pz = 0;
-    NATIVE(void, GET_CHAR_COORDINATES, ped, &px, &py, &pz);
+    { float c[3] = {}; CharPosition(ped, c); px = c[0]; py = c[1]; pz = c[2]; }   // follows the vehicle you sit in
     auto rank = [&](const BlipInfo& b) -> int {
-        if (b.sprite == 8 || (b.x == 0 && b.y == 0)) return 0;
+        // Sprite 6 follows the player, 7 is the radar's north marker, 8 the player's waypoint (seen in the log).
+        if (b.sprite == 6 || b.sprite == 7 || b.sprite == 8 || (b.x == 0 && b.y == 0)) return 0;
+        if (Dist2(b.x, b.y, px, py) < 5.0f * 5.0f) return 0;          // already there (the car you sit in, ...)
         if (b.type == kBlipCoord) return 4;
         if (b.colour == 5) return 3;
         if (b.type == kBlipChar && FriendlyBlipColour(b.colour) && b.entity != ped && !IsBodyguard(b.entity)) return 2;
