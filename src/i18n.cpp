@@ -382,7 +382,7 @@ const Pair kPolish[] = {
     { "Combat", "Walka" }, { "Aimbot", "Aimbot" },
     { "While you aim a gun (right mouse button, on foot), the camera turns onto the target nearest the crosshair.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), kamera obraca się na cel najbliżej celownika." },
     { "Ready.", "Gotowe." },
-    { "Setting up: aim a gun and look around in every direction for a few seconds (%d%%).", "Przygotowanie: wyceluj z broni i rozejrzyj się na wszystkie strony przez kilka sekund (%d%%)." },
+    { "Setting up: aim a gun, look around in every direction, then hold the aim still for a moment (%d%%).", "Przygotowanie: wyceluj z broni, rozejrzyj się na wszystkie strony, a potem przytrzymaj celownik nieruchomo przez chwilę (%d%%)." },
     { "Setting up starts when you aim a gun on foot.", "Przygotowanie zacznie się, gdy wycelujesz z broni pieszo." },
     { "Aim area %.0f degrees", "Obszar celowania %.0f stopni" }, { "Aim area", "Obszar celowania" },
     { "How far from the crosshair a target can be.", "Jak daleko od celownika może być cel." },

@@ -14,7 +14,6 @@ Pool**    g_vehPool = nullptr;
 Pool**    g_camPool = nullptr;
 uint32_t** g_globals = nullptr;     // rage::scrProgram::ms_pGlobals
 uint32_t* g_globalsSize = nullptr;
-struct SysArray { uint8_t** data; int16_t count; int16_t size; };
 #pragma pack(push, 1)
 struct SysArrayPacked { uint32_t data; int16_t count; int16_t size; };
 #pragma pack(pop)
@@ -186,7 +185,9 @@ uint32_t GlobalsCount()
 bool WeaponInfoOk()
 {
     if (!g_weaponInfo || !Readable(g_weaponInfo, 0x110 * kWeaponInfoCount)) return false;
-    for (int id = 0; id <= 18; ++id)
+    // Only weapons the game defines have their id written in; 6 and 8 don't exist.
+    static const int kKnown[] = { 7, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 };
+    for (int id : kKnown)
         if (ReadAt<uint32_t>(g_weaponInfo + id * 0x110) != (uint32_t)id) return false;
     uint8_t* pistol = g_weaponInfo + 7 * 0x110;
     uint16_t clip = ReadAt<uint16_t>(pistol + 0x86);

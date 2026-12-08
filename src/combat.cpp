@@ -106,7 +106,9 @@ struct Track { float d0 = 0; bool seeded = false; uint32_t hits = 0, misses = 0;
 struct CamType {
     std::vector<Field> fields;
     std::vector<Track> tracks;       // fields.size() * 8: [field][kind 0 heading / 1 pitch][rel 0..3]
-    DWORD firstSeen = 0, enumerated = 0;
+    std::vector<int> cands[2];       // tracks worth a test, best first, per kind
+    std::map<int, std::pair<int, int>> tests;   // track -> (moved the view, didn't)
+    DWORD firstSeen = 0;
 };
 std::map<uint32_t, CamType> g_types;    // by vtable RVA
 struct Found { bool ok = false; uint32_t vt = 0; Field f{}; int rel = 0; };
@@ -116,7 +118,12 @@ int  g_progress = 0;
 bool g_loaded = false;
 DWORD g_searchSince = 0;
 float g_lastHeading = 0, g_lastPitch = 0;
-
+// The test of one field: nudge it, then see whether the view turned by as much.
+struct Probe { bool active = false; int track = -1, kind = 0, frames = 0; float amount = 0, ref0 = 0, best = 0; };
+Probe g_probe;
+int  g_still = 0;                // aiming frames in a row without the view moving
+int  g_probeSign = 1;
+DWORD g_headAt = 0;              // when the heading field was found
 float RelScale(int rel) { return (rel & 1 ? -1.0f : 1.0f) * (rel & 2 ? kDeg : 1.0f); }
 
 float* FieldPtr(uint8_t* cam, const Field& f)
@@ -143,7 +150,6 @@ void Enumerate(CamType& t, uint8_t* cam, int size)
         for (int f = 0; f < 0x100; f += 4) t.fields.push_back({ (int16_t)off, (int16_t)f });
     }
     t.tracks.assign(t.fields.size() * 8, Track{});
-    t.enumerated = GetTickCount();
 }
 
 int Popcount(uint64_t v) { int n = 0; while (v) { v &= v - 1; ++n; } return n; }
@@ -167,6 +173,10 @@ void LoadCalibration()
 }
 
 // One frame of searching. cam: the aiming camera object, size: its pool slot size.
+//  - While the view moves: every field's value is compared with the view's angles. Fields that kept
+//    up over a few directions become candidates.
+//  - While the view holds still: the best candidate is nudged by 1.7 degrees (alternately left and
+//    right) and the next frames show whether the view turned by as much. Three good answers = found.
 void Calibrate(const View& v, uint8_t* cam, int size)
 {
     uint32_t vt = (uint32_t)(*(uintptr_t*)cam - ExeBase());
@@ -174,72 +184,116 @@ void Calibrate(const View& v, uint8_t* cam, int size)
     CamType& t = g_types[vt];
     DWORD now = GetTickCount();
     if (!t.firstSeen) { t.firstSeen = now; Log("Aimbot: aiming camera type +%X (slot %d bytes)", vt, size); }
-    if (t.fields.empty() || (now - t.enumerated > 8000 && g_state == kCalSearching && now - t.firstSeen < 60000)) Enumerate(t, cam, size);
+    if (t.fields.empty()) Enumerate(t, cam, size);
 
     float dh = Wrap(v.heading - g_lastHeading, kTwoPi), dp = v.pitch - g_lastPitch;
     bool headMoving = fabsf(dh) > 0.002f, pitchMoving = fabsf(dp) > 0.002f;
     g_lastHeading = v.heading; g_lastPitch = v.pitch;
-    if (!headMoving && !pitchMoving) return;
-    int hb = std::clamp((int)((v.heading + kPi) / kTwoPi * 36.0f), 0, 35);
-    int pb = std::clamp((int)((v.pitch + 0.8f) / 1.6f * 16.0f), 0, 15);
+    g_still = (headMoving || pitchMoving) ? 0 : g_still + 1;
 
-    int bestHead = -1, bestPitch = -1;
-    float bestHeadScore = 0, bestPitchScore = 0;
-    for (size_t i = 0; i < t.fields.size(); ++i) {
-        float* p = FieldPtr(cam, t.fields[i]);
-        if (!p) continue;
-        float val = *p;
-        if (!std::isfinite(val) || fabsf(val) > 1000.0f) continue;
-        for (int kind = 0; kind < 2; ++kind) {
-            if (kind == 0 ? !headMoving : !pitchMoving) continue;
-            float ref = kind == 0 ? v.heading : v.pitch;
-            for (int rel = 0; rel < 4; ++rel) {
-                float k = RelScale(rel), period = kTwoPi * fabsf(k);
-                float d = Wrap(val - k * ref, period);
-                Track& tr = t.tracks[i * 8 + kind * 4 + rel];
-                float tol = 0.03f * fabsf(k);
-                if (!tr.seeded) { tr.d0 = d; tr.seeded = true; continue; }
-                if (fabsf(Wrap(d - tr.d0, period)) < tol) { ++tr.hits; tr.buckets |= 1ull << (kind == 0 ? hb : pb); }
-                else if (++tr.misses > 20 && tr.misses > tr.hits) tr = Track{ d, true };
-                float cover = kind == 0 ? std::min(1.0f, Popcount(tr.buckets) / 9.0f) : std::min(1.0f, Popcount(tr.buckets) / 4.0f);
-                float need = kind == 0 ? 120.0f : 80.0f;
-                float ratio = tr.hits ? tr.hits / (float)(tr.hits + tr.misses) : 0;
-                float score = std::min(1.0f, tr.hits / need) * cover * (ratio > 0.9f ? 1.0f : ratio * 0.5f);
-                if (t.fields[i].ptrOff < 0) score *= 1.001f;   // prefer the camera's own field on a tie
-                if (kind == 0 && score > bestHeadScore) { bestHeadScore = score; bestHead = (int)i * 8 + rel; }
-                if (kind == 1 && score > bestPitchScore) { bestPitchScore = score; bestPitch = (int)i * 8 + 4 + rel; }
+    // A test running: watch the view for three frames.
+    if (g_probe.active) {
+        float d = g_probe.kind == 0 ? Wrap(v.heading - g_probe.ref0, kTwoPi) : v.pitch - g_probe.ref0;
+        if (fabsf(d) > fabsf(g_probe.best)) g_probe.best = d;
+        if (++g_probe.frames < 3) return;
+        g_probe.active = false;
+        g_still = -3;                                 // let it settle before the next one
+        float r = g_probe.best / g_probe.amount;
+        if (fabsf(g_probe.best) > 3.0f * fabsf(g_probe.amount)) return;   // the player turned meanwhile: doesn't count
+        bool moved = r > 0.4f && r < 1.6f;
+        auto& tally = t.tests[g_probe.track];
+        (moved ? tally.first : tally.second)++;
+        const Field& f = t.fields[g_probe.track / 8];
+        Log("Aimbot: test %s field ptr %d +0x%X rel %d: view moved %.0f%% of the nudge", g_probe.kind ? "pitch" : "heading", f.ptrOff, f.off, g_probe.track % 4, r * 100.0f);
+        if (tally.first >= 3) {
+            Found found{ true, vt, f, g_probe.track % 4 };
+            if (g_probe.kind == 0 && !g_head.ok) { g_head = found; Log("Aimbot: heading field found"); }
+            if (g_probe.kind == 1 && !g_pitch.ok) { g_pitch = found; Log("Aimbot: pitch field found"); }
+        }
+        return;
+    }
+
+    // Passive matching while the view moves.
+    if (headMoving || pitchMoving) {
+        int hb = std::clamp((int)((v.heading + kPi) / kTwoPi * 36.0f), 0, 35);
+        int pb = std::clamp((int)((v.pitch + 0.8f) / 1.6f * 16.0f), 0, 15);
+        std::vector<std::pair<float, int>> best[2];
+        uint32_t topHits = 0;
+        for (size_t i = 0; i < t.fields.size(); ++i) {
+            float* p = FieldPtr(cam, t.fields[i]);
+            if (!p) continue;
+            float val = *p;
+            if (!std::isfinite(val) || fabsf(val) > 1000.0f) continue;
+            for (int kind = 0; kind < 2; ++kind) {
+                if (kind == 0 ? !headMoving : !pitchMoving) continue;
+                float ref = kind == 0 ? v.heading : v.pitch;
+                for (int rel = 0; rel < 4; ++rel) {
+                    float k = RelScale(rel), period = kTwoPi * fabsf(k);
+                    float d = Wrap(val - k * ref, period);
+                    int idx = (int)i * 8 + kind * 4 + rel;
+                    Track& tr = t.tracks[idx];
+                    if (!tr.seeded) { tr.d0 = d; tr.seeded = true; continue; }
+                    if (fabsf(Wrap(d - tr.d0, period)) < 0.03f * fabsf(k)) { ++tr.hits; tr.buckets |= 1ull << (kind == 0 ? hb : pb); }
+                    else if (++tr.misses > 20 && tr.misses > tr.hits) tr = Track{ d, true };
+                    int dirs = Popcount(tr.buckets);
+                    if (kind == 0 && tr.misses * 10 <= tr.hits) topHits = std::max(topHits, std::min<uint32_t>(tr.hits, 20) * std::min(dirs, 3) / 3);
+                    if (tr.hits >= 20 && tr.misses * 10 <= tr.hits && dirs >= (kind == 0 ? 3 : 2)) {
+                        auto tl = t.tests.find(idx);
+                        if (tl != t.tests.end() && tl->second.second >= 2) continue;   // failed its tests
+                        best[kind].push_back({ tr.hits * (float)dirs * (t.fields[i].ptrOff < 0 ? 1.5f : 1.0f), idx });
+                    }
+                }
             }
         }
+        for (int kind = 0; kind < 2; ++kind) {
+            if (best[kind].empty()) continue;
+            std::sort(best[kind].rbegin(), best[kind].rend());
+            t.cands[kind].clear();
+            for (size_t j = 0; j < best[kind].size() && j < 8; ++j) t.cands[kind].push_back(best[kind][j].second);
+        }
+        g_progress = std::max(g_progress, t.cands[0].empty() ? (int)topHits * 45 / 20 : 50);
     }
-    g_progress = std::max(g_progress, (int)(bestHeadScore * 100.0f));
-    static DWORD headAt = 0;
-    if (bestHeadScore >= 1.0f && !g_head.ok) {
-        headAt = now;
-        g_head = { true, vt, t.fields[bestHead / 8], bestHead % 4 };
-        Log("Aimbot: heading field found: ptr %d, +0x%X, %s%s (hits %u, misses %u)", g_head.f.ptrOff, g_head.f.off,
-            g_head.rel & 1 ? "-" : "+", g_head.rel & 2 ? "degrees" : "radians", t.tracks[bestHead].hits, t.tracks[bestHead].misses);
+
+    // Holding still with candidates: test the best untested one.
+    int kind = !g_head.ok ? 0 : (!g_pitch.ok ? 1 : -1);
+    if (kind >= 0 && g_still >= 3) {
+        for (int idx : t.cands[kind]) {
+            auto& tally = t.tests[idx];
+            if (tally.second >= 2 || tally.first >= 3) continue;
+            float* p = FieldPtr(cam, t.fields[idx / 8]);
+            if (!p) continue;
+            g_probe = Probe{ true, idx, kind, 0, 0.03f * g_probeSign, kind == 0 ? v.heading : v.pitch, 0 };
+            g_probeSign = -g_probeSign;
+            *p += RelScale(idx % 4) * g_probe.amount;
+            break;
+        }
     }
-    if (bestPitchScore >= 1.0f && !g_pitch.ok && g_head.ok && vt == g_head.vt) {
-        g_pitch = { true, vt, t.fields[bestPitch / 8], bestPitch % 4 };
-        Log("Aimbot: pitch field found: ptr %d, +0x%X, %s%s", g_pitch.f.ptrOff, g_pitch.f.off, g_pitch.rel & 1 ? "-" : "+", g_pitch.rel & 2 ? "degrees" : "radians");
+
+    if (g_head.ok && !g_headAt) g_headAt = now;
+    if (g_head.ok) g_progress = std::max(g_progress, g_pitch.ok ? 100 : 80);
+    else if (!t.cands[0].empty()) {
+        int done = 0;
+        for (int idx : t.cands[0]) done = std::max(done, t.tests[idx].first);
+        g_progress = std::max(g_progress, 50 + done * 10);
     }
-    // Heading is enough to aim sideways; pitch gets 20 more seconds of aiming to show up.
-    if (g_head.ok && (g_pitch.ok || now - headAt > 20000)) {
+    // Heading is enough to aim sideways; pitch gets 15 more seconds of aiming to show up.
+    if (g_head.ok && (g_pitch.ok || now - g_headAt > 15000)) {
         g_state = kCalReady;
         g_progress = 100;
         SaveCalibration();
     }
-    // Two minutes of aiming without a match: report the closest fields for the next build.
+    // Two minutes without a match: report the closest fields for the next build.
     static bool reported = false;
-    if (!reported && now - g_searchSince > 120000) {
+    if (!reported && !g_head.ok && now - g_searchSince > 120000) {
         reported = true;
-        Log("Aimbot: no heading field after 2 minutes of aiming (best %.0f%%). Closest:", bestHeadScore * 100.0f);
+        Log("Aimbot: no heading field after 2 minutes. Closest:");
         std::vector<std::pair<uint32_t, int>> top;
         for (size_t i = 0; i < t.tracks.size(); ++i) if (t.tracks[i].hits > 20) top.push_back({ t.tracks[i].hits, (int)i });
         std::sort(top.rbegin(), top.rend());
         for (size_t j = 0; j < top.size() && j < 12; ++j) {
             int i = top[j].second; const Track& tr = t.tracks[i]; const Field& f = t.fields[i / 8];
-            Log("  ptr %d +0x%X kind %d rel %d: hits %u misses %u directions %d", f.ptrOff, f.off, (i / 4) % 2, i % 4, tr.hits, tr.misses, Popcount(tr.buckets));
+            auto tl = t.tests.count(i) ? t.tests[i] : std::pair<int, int>{ 0, 0 };
+            Log("  ptr %d +0x%X kind %d rel %d: hits %u misses %u directions %d tests %d/%d", f.ptrOff, f.off, (i / 4) % 2, i % 4, tr.hits, tr.misses, Popcount(tr.buckets), tl.first, tl.second);
         }
     }
 }
@@ -373,6 +427,9 @@ void ResetCalibration()
 {
     g_head = Found{}; g_pitch = Found{};
     g_types.clear();
+    g_probe = Probe{};
+    g_still = 0;
+    g_headAt = 0;
     g_toggles.aimCal[0] = 0;
     g_state = kCalNone;
     g_progress = 0;

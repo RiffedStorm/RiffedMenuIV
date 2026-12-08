@@ -1163,7 +1163,7 @@ static void TabCombat()
         if (st == Game::Combat::kCalReady) {
             ImGui::TextDisabled("%s", T("Ready."));
         } else if (st == Game::Combat::kCalSearching) {
-            ImGui::TextWrapped(T("Setting up: aim a gun and look around in every direction for a few seconds (%d%%)."), Game::Combat::CalibrationProgress());
+            ImGui::TextWrapped(T("Setting up: aim a gun, look around in every direction, then hold the aim still for a moment (%d%%)."), Game::Combat::CalibrationProgress());
         } else {
             ImGui::TextWrapped("%s", T("Setting up starts when you aim a gun on foot."));
         }

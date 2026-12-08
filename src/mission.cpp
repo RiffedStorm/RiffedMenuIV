@@ -151,6 +151,38 @@ void KillMissionEnemies()
     Features::NotifyPush(killed ? msg : T("No mission enemies on the map"));
 }
 
+// Learning aid: every mission character is logged once, with what tells partners from enemies.
+static void LogMissionPeds(DWORD now, int me)
+{
+    static DWORD last = 0;
+    static std::set<int> logged;
+    static std::string forMission;
+    if (now - last < 2000 || !me) return;
+    last = now;
+    std::string mission = Mem::MissionScript();
+    if (mission != forMission) { forMission = mission; logged.clear(); }
+    if (mission.empty()) return;
+    Mem::Pool* pool = Mem::PedPool();
+    if (!pool) return;
+    std::vector<BlipInfo> blips;
+    bool scanned = false;
+    int g = PlayerGroup(), car = PlayerVehicle();
+    for (int i = 0; i < pool->size; ++i) {
+        if (!Mem::PoolSlot(pool, i)) continue;
+        int p = Mem::PoolHandle(pool, i);
+        if (p == me || logged.count(p) || !NATIVE(bool, IS_PED_A_MISSION_PED, p)) continue;
+        logged.insert(p);
+        if (!scanned) { ScanBlips(blips); scanned = true; }
+        int colour = -1;
+        for (const BlipInfo& b : blips) if (b.type == kBlipChar && b.entity == p) colour = b.colour;
+        unsigned model = 0; int type = 0;
+        NATIVE(void, GET_CHAR_MODEL, p, &model);
+        NATIVE(void, GET_PED_TYPE, p, &type);
+        Log("Mission ped %d (%s): model %08X type %d blip colour %d, group %d, my car %d, fighting %d", p, mission.c_str(), model, type, colour,
+            g && NATIVE(bool, IS_GROUP_MEMBER, p, g) ? 1 : 0, car && NATIVE(bool, IS_CHAR_IN_CAR, p, car) ? 1 : 0, NATIVE(bool, IS_PED_IN_COMBAT, p) ? 1 : 0);
+    }
+}
+
 void TickMission()
 {
     DWORD now = GetTickCount();
@@ -179,6 +211,16 @@ void TickMission()
         for (const BlipInfo& b : blips) if (b.type == kBlipChar && FriendlyBlipColour(b.colour)) friends.insert(b.entity);
         int g = PlayerGroup();
         for (int i = 0; g && i < 8; ++i) { int p = 0; NATIVE(void, GET_GROUP_MEMBER, g, i, &p); if (p) friends.insert(p); }
+        // Mission characters riding with the player (partners usually do; most missions don't
+        // give them a blip while they sit in your car).
+        if (int car = PlayerVehicle()) {
+            if (Mem::Pool* pool = Mem::PedPool())
+                for (int i = 0; i < pool->size; ++i) {
+                    if (!Mem::PoolSlot(pool, i)) continue;
+                    int p = Mem::PoolHandle(pool, i);
+                    if (p != me && NATIVE(bool, IS_PED_A_MISSION_PED, p) && NATIVE(bool, IS_CHAR_IN_CAR, p, car)) friends.insert(p);
+                }
+        }
         for (int p : friends) {
             if (p == me || IsBodyguard(p) || !Alive(p)) continue;
             NATIVE(void, SET_CHAR_INVINCIBLE, p, true);
@@ -194,9 +236,11 @@ void TickMission()
         g_godFriends.clear();
     }
 
+    LogMissionPeds(now, me);
+
     // Cutscene skip. The mission scripts wait for HAS_CUTSCENE_FINISHED after HAS_CUTSCENE_LOADED
     // (in free roam both are true). Experimental: STOP_CUTSCENE, logged to learn what it does.
-    static DWORD playingSince = 0, lastStop = 0;
+    static DWORD playingSince = 0;
     static int stops = 0;
     bool playing = NATIVE(bool, HAS_CUTSCENE_LOADED) && !NATIVE(bool, HAS_CUTSCENE_FINISHED);
     if (!playing) {
@@ -205,9 +249,9 @@ void TickMission()
         stops = 0;
     } else {
         if (!playingSince) { playingSince = now; Log("Cutscene: playing"); }
-        if (g_toggles.skipCutscenes && now - playingSince > 800 && stops < 3 && now - lastStop > 1500) {
+        // One call only: repeating it made the screen fade in a loop and stall on a loading screen.
+        if (g_toggles.skipCutscenes && now - playingSince > 1500 && stops < 1) {
             NATIVE(void, STOP_CUTSCENE);
-            lastStop = now;
             ++stops;
             Log("Cutscene: STOP_CUTSCENE (try %d)", stops);
         }
