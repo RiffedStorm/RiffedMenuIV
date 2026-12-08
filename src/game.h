@@ -40,6 +40,8 @@ const char* MissionName();                // script name of the running mission 
 // Drunk (game.cpp), weapon tuning (weapontune.cpp), aimbot (combat.cpp).
 void TickDrunk();
 void TickWeaponTuning();
+void ShotHookWanted();                  // the aimbot wants the player's shots reported (installs the hook)
+bool LastPlayerShot(float* start, float* end, uint32_t* seq);   // the latest shot's aim line, before spread
 void RestoreWeaponTuning();               // put the game's own weapon data back (core unload)
 namespace Combat {
 void Tick();
