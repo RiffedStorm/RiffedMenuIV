@@ -37,7 +37,7 @@ bool InputTextWithHint(const char* label, const char* hint, char* buf, size_t si
 bool SearchBox(const char* label, const char* hint, char* buf, size_t size);   // InputTextWithHint with a magnifier
 bool Selectable(const char* label, bool selected = false, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2(0, 0));
 void ProgressBar(float fraction, const ImVec2& size = ImVec2(-FLT_MIN, 0), const char* overlay = nullptr);
-bool KeyChip(const char* label, int* vk, const char* waitingText, const char* keyName);
+bool KeyChip(const char* label, int* vk, const char* waitingText, const char* keyName, bool allowNone = false);
 
 // Layout
 void Section(const char* title);   // starts a rounded card that lasts until the next section or the end of the window

@@ -166,10 +166,11 @@ static bool StarButton(bool on)
 }
 
 // Click the chip, then press the key to bind. Escape cancels.
-static bool Keybind(const char* label, int* vk)
+static bool Keybind(const char* label, int* vk, bool allowNone = false)
 {
     char name[48] = "";
-    if (*vk == VK_XBUTTON1) snprintf(name, sizeof(name), "%s", T("Mouse side button 1"));
+    if (*vk == 0) snprintf(name, sizeof(name), "%s", T("None"));
+    else if (*vk == VK_XBUTTON1) snprintf(name, sizeof(name), "%s", T("Mouse side button 1"));
     else if (*vk == VK_XBUTTON2) snprintf(name, sizeof(name), "%s", T("Mouse side button 2"));
     else if (*vk == VK_MBUTTON) snprintf(name, sizeof(name), "%s", T("Middle mouse button"));
     else {
@@ -178,7 +179,7 @@ static bool Keybind(const char* label, int* vk)
         if (*vk == VK_INSERT || *vk == VK_DELETE || *vk == VK_HOME || *vk == VK_END || *vk == VK_PRIOR || *vk == VK_NEXT) lp |= 1 << 24;
         if (!GetKeyNameTextA(lp, name, sizeof(name))) snprintf(name, sizeof(name), "#%d", *vk);
     }
-    return UI::KeyChip(label, vk, T("Press a key..."), name);
+    return UI::KeyChip(label, vk, T("Press a key..."), name, allowNone);
 }
 
 static float HalfWidth() { return (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f; }
@@ -1122,8 +1123,12 @@ static void TabSettings()
 
     SectionTitle(T("Keys"));
     Keybind(T("Open menu"), &g_toggles.menuKey);
-    Keybind(T("Noclip"), &g_toggles.noclipKey);
-    Keybind(T("Vehicle boost"), &g_toggles.boostKey);
+    Keybind(T("Noclip"), &g_toggles.noclipKey, true);
+    Keybind(T("Vehicle boost"), &g_toggles.boostKey, true);
+    Keybind(T("Fall over"), &g_toggles.ragdollKey, true);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", T("While choosing a key, Escape cancels and Backspace removes it (the menu key always needs one)."));
+    ImGui::PopStyleColor();
 
     SectionTitle(T("Updates"));
     UI::Checkbox(T("Tell me when a new version is out"), &g_toggles.updateNotify);

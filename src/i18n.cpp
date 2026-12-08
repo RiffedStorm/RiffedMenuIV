@@ -129,6 +129,7 @@ const Pair kPolish[] = {
     { "Invisible", "Niewidzialność" },
     { "Your character isn't drawn. People and the police still know where you are.", "Twoja postać jest niewidoczna. Ludzie i policja nadal wiedzą, gdzie jesteś." },
     { "Fall over", "Przewróć się" },
+    { "While choosing a key, Escape cancels and Backspace removes it (the menu key always needs one).", "Przy wyborze klawisza Escape anuluje, a Backspace go usuwa (klawisz menu jest zawsze potrzebny)." },
     { "You go limp and fall over (ragdoll), then get back up after a few seconds. On foot only.", "Bezwładnie przewracasz się (ragdoll), a po kilku sekundach wstajesz. Tylko pieszo." },
     { "Get into the nearest vehicle", "Wsiądź do najbliższego pojazdu" },
     { "Puts you in the driver's seat of the closest vehicle (within 50 m). A driver is pulled out.", "Sadza cię za kierownicą najbliższego pojazdu (do 50 m). Kierowca zostaje wyrzucony." },

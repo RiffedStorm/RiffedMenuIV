@@ -509,7 +509,7 @@ void ProgressBar(float fraction, const ImVec2& sizeArg, const char* overlay)
     }
 }
 
-bool KeyChip(const char* label, int* vk, const char* waitingText, const char* keyName)
+bool KeyChip(const char* label, int* vk, const char* waitingText, const char* keyName, bool allowNone)
 {
     static int* waiting = nullptr;
     bool changed = false;
@@ -517,7 +517,8 @@ bool KeyChip(const char* label, int* vk, const char* waitingText, const char* ke
         for (int k = 1; k < 255; ++k) {
             if (k == 0x01 || k == 0x02) continue;                 // left / right mouse
             if (GetAsyncKeyState(k) & 0x8000) {
-                if (k != 0x1B) { *vk = k; changed = true; }       // Escape cancels
+                if (k == 0x08) { if (allowNone) { *vk = 0; changed = true; } }   // Backspace: no key (cancels where a key is required)
+                else if (k != 0x1B) { *vk = k; changed = true; }  // Escape cancels
                 waiting = nullptr;
                 break;
             }

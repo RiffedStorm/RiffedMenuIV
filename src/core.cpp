@@ -119,6 +119,13 @@ void PollToggleKey()
         else if (now - bDownAt >= 500 && now - bLast >= 100) { Features::Queue(Game::BoostVehicleHold); bLast = now; }
     }
     bWas = b;
+
+    // Fall over (ragdoll), if a key is set.
+    static bool rWas = true;
+    int rk = g_toggles.ragdollKey;
+    bool r = rk && rk != g_toggles.menuKey && rk != nk && (GetAsyncKeyState(rk) & 0x8000) != 0;
+    if (r && !rWas && !Menu::IsOpen() && GetForegroundWindow() == g_hwnd) Features::Queue(Game::Ragdoll);
+    rWas = r;
 }
 
 void Frame(IDirect3DDevice9* dev, HWND hwnd, bool insideScene)

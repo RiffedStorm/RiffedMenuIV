@@ -66,6 +66,7 @@ struct Toggles {
     int   menuKey    = 0x73;   // VK_F4
     int   noclipKey  = 0x74;   // VK_F5
     int   boostKey   = 0x47;   // G (the horn): tap = one boost, hold = continuous boost
+    int   ragdollKey = 0;      // fall over; 0 = no key
     float textScale  = 1.0f;
     float opacity    = 1.0f;
     int   accent     = 0;      // Theme preset: 0 Liberty amber
