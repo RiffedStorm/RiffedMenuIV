@@ -456,8 +456,49 @@ void MeasureOffsets(Steering& st, const View& v, uint8_t* cam)
 }
 
 // Turns one camera towards a world point (the reticle is the screen centre). Returns the wanted angles (for the log).
+// The built-in fields (+0x21C heading, +0x218 pitch) are this frame's turn: AimFree adds the mouse to
+// them, turns the aim by them and they read 0 again by the next script tick. So they get a turn, not
+// an angle - like extra mouse movement. How far the view turns per unit written (and which way) is
+// measured as it goes: gain = view change on the next frame / what we wrote.
+struct TurnAxis { float gain = 1.0f; float wrote = 0; float lastView = 0; bool pending = false; };
+TurnAxis g_turn[2];
+
+bool IsTurnField(const Field& f) { return f.ptrOff < 0 && (f.off == 0x21C || f.off == 0x218); }
+
+void SteerTurn(uint8_t* cam, const float* want, const float* view, float rate)
+{
+    const Found* fs[2] = { &g_head, &g_pitch };
+    for (int i = 0; i < 2; ++i) {
+        if (!fs[i]->ok) continue;
+        float* p = FieldPtr(cam, fs[i]->f);
+        if (!p) continue;
+        TurnAxis& ax = g_turn[i];
+        if (ax.pending && fabsf(ax.wrote) > 0.004f) {
+            float moved = i == 0 ? Wrap(view[i] - ax.lastView, kTwoPi) : view[i] - ax.lastView;
+            float sample = std::clamp(moved / ax.wrote, -60.0f, 60.0f);
+            ax.gain += (sample - ax.gain) * 0.1f;
+            if (fabsf(ax.gain) < 0.05f) ax.gain = ax.gain < 0 ? -0.05f : 0.05f;
+        }
+        float err = i == 0 ? Wrap(want[i] - view[i], kTwoPi) : want[i] - view[i];
+        float w = err * rate / ax.gain;
+        w = std::clamp(w, -0.3f, 0.3f);
+        *p += w;
+        ax.wrote = w;
+        ax.lastView = view[i];
+        ax.pending = true;
+    }
+}
+
 void SteerCam(uint8_t* cam, const View& camView, const float* pt, float rate, float* outWant)
 {
+    if (g_head.ok && IsTurnField(g_head.f)) {
+        float dx = pt[0] - camView.pos[0], dy = pt[1] - camView.pos[1], dz = pt[2] - camView.pos[2];
+        float want[2] = { atan2f(-dx, dy), atan2f(dz, sqrtf(dx * dx + dy * dy)) };
+        float view[2] = { camView.heading, camView.pitch };
+        SteerTurn(cam, want, view, rate);
+        if (outWant) { outWant[0] = want[0]; outWant[1] = want[1]; }
+        return;
+    }
     Steering& st = g_steer[cam];
     if (g_frame - st.wrote > 2) MeasureOffsets(st, camView, cam);
     float dx = pt[0] - camView.pos[0], dy = pt[1] - camView.pos[1], dz = pt[2] - camView.pos[2];
@@ -529,6 +570,7 @@ void Aim(int me, const View& v, uint8_t* cam)
     }
     if (!best.ped) {
         g_locked = 0;
+        g_turn[0].pending = g_turn[1].pending = false;
         static DWORD lastWhy = 0;
         DWORD now = GetTickCount();
         if (seen && now - lastWhy > 5000) {
@@ -555,8 +597,8 @@ void Aim(int me, const View& v, uint8_t* cam)
     DWORD nowMs = GetTickCount();
     if (nowMs - lastSample > 1000) {
         lastSample = nowMs;
-        Log("Aimbot sample: target %d at %.1f m; want h %.2f p %.2f, view h %.2f p %.2f; field h %.3f->%.3f; %d aiming cameras steered",
-            best.ped, best.dist, wantH * kDeg, wantP * kDeg, v.heading * kDeg, v.pitch * kDeg, beforeH, fh ? *fh : 0, (int)cams.size());
+        Log("Aimbot sample: target %d at %.1f m; want h %.2f p %.2f, view h %.2f p %.2f; field h %.3f->%.3f; turn gain h %.2f p %.2f",
+            best.ped, best.dist, wantH * kDeg, wantP * kDeg, v.heading * kDeg, v.pitch * kDeg, beforeH, fh ? *fh : 0, g_turn[0].gain, g_turn[1].gain);
     }
 
     // How far off the view still is: logged now and then while testing.
@@ -594,7 +636,7 @@ void Tick()
     int weapon = 0;
     NATIVE(void, GET_CURRENT_CHAR_WEAPON, me, &weapon);
     bool aiming = GameFocused() && IsGunId(weapon) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000);
-    if (!aiming) { g_locked = 0; return; }
+    if (!aiming) { g_locked = 0; g_turn[0].pending = g_turn[1].pending = false; return; }
 
     View v = ReadView(me);
     int child = 0;
