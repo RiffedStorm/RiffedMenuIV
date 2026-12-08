@@ -146,6 +146,22 @@ bool g_keyHooks = false;
 std::string g_fallbackScript;                 // script thread only
 DWORD g_fallbackAt = 0;
 
+std::atomic<int> g_dCalls{ 0 }, g_dKey31{ 0 }, g_dOurThread{ 0 };   // diagnostics while armed
+std::atomic<int> g_dLastKey{ -1 };
+std::atomic<void*> g_dLastCur{ nullptr };
+
+void Diag(NativeCtx* c, int key)
+{
+    if (!g_skipThread.load(std::memory_order_relaxed) || GetTickCount() >= g_skipUntil.load(std::memory_order_relaxed)) return;
+    g_dCalls.fetch_add(1);
+    (void)c;
+    g_dLastKey = key;
+    if (key == 31) g_dKey31.fetch_add(1);
+    void* cur = g_curThread ? *g_curThread : nullptr;
+    g_dLastCur = cur;
+    if (cur == g_skipThread.load()) g_dOurThread.fetch_add(1);
+}
+
 bool Armed()
 {
     void* t = g_skipThread.load(std::memory_order_relaxed);
@@ -154,17 +170,23 @@ bool Armed()
 
 void __cdecl KeyPressedHook(NativeCtx* c)
 {
+    // The result is written over the arguments (same buffer), so the key is read first.
+    int key = c && c->args ? (int)c->args[0] : -1;
     g_keyPressed(c);
-    if (c && c->args && c->args[0] == 31 && Armed()) {
+    Diag(c, key);
+    if (key == 31 && Armed()) {
         g_skipReads.fetch_add(1, std::memory_order_relaxed);
-        *c->result = 1;
+        if (!g_justGiven.exchange(true)) *c->result = 1;   // once: a held key would run the pass routine every frame
     }
 }
 
 void __cdecl KeyJustHook(NativeCtx* c)
 {
+    // The result is written over the arguments (same buffer), so the key is read first.
+    int key = c && c->args ? (int)c->args[0] : -1;
     g_keyJust(c);
-    if (c && c->args && c->args[0] == 31 && Armed()) {
+    Diag(c, key);
+    if (key == 31 && Armed()) {
         g_skipReads.fetch_add(1, std::memory_order_relaxed);
         if (!g_justGiven.exchange(true)) *c->result = 1;
     }
@@ -255,7 +277,9 @@ MissionResult MissionPass()
     if (debugKey && InstallKeyHooks()) {
         g_skipReads = 0;
         g_justGiven = false;
-        g_skipUntil = GetTickCount() + 250;          // held briefly, then let go (some wait for the release)
+        g_dCalls = g_dKey31 = g_dOurThread = 0;
+        Log("Mission pass: mission thread %p, current-thread global %p", (void*)t, (void*)g_curThread);
+        g_skipUntil = GetTickCount() + 1500;          // the first read within this window gets one "pressed"
         g_skipThread = t;
         g_fallbackScript = name;
         g_fallbackAt = GetTickCount() + 3000;
@@ -275,6 +299,8 @@ void TickMissionPass()
     uint8_t* t = MissionThread(&name);
     Log("Mission pass: debug skip read %d times by %s%s", reads, g_fallbackScript.c_str(),
         t && name == g_fallbackScript ? " (still running)" : " (ended)");
+    Log("Mission pass: while armed %d key calls, %d with key 31, %d from the mission thread (last key %d, last thread %p)",
+        g_dCalls.load(), g_dKey31.load(), g_dOurThread.load(), g_dLastKey.load(), g_dLastCur.load());
     if (!reads && t && name == g_fallbackScript) {
         MissionResult r = PassByTable(t, name);
         if (r != MissionResult::Done) Features::NotifyPush(T("This mission can't be passed from the menu"));
