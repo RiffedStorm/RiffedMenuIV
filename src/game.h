@@ -33,6 +33,11 @@ void BoostVehicle();
 void BoostVehicleHold();   // small push, called repeatedly while the boost key is held
 void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary, 2-3 extra (accent) colours
 void CleanVehicle();
+void Ragdoll();                           // the player falls over for a few seconds
+void EnterNearestVehicle();               // on foot: warp into the closest vehicle as the driver
+void SetDoors(bool open);                 // all doors, bonnet and boot
+void SetTyres(bool burst);                // all tyres
+void LockVehicle(bool locked);
 
 // Weapons. GTA IV holds one weapon per type: a new one replaces the one of the same type.
 // Episode weapons reuse ids 21-41, so each entry says which game it belongs to.

@@ -26,6 +26,7 @@ struct Toggles {
     bool seatbelt       = false;    // never fly through the windscreen
     bool stayOnBike     = false;    // can't be knocked off a bike
     bool ignoredByAll   = false;    // police and people ignore the player
+    bool invisible      = false;    // the player's ped isn't drawn
     float trafficDensity = 1.0f;    // 0..1, 1 = the game's own amount
     float pedDensity     = 1.0f;
     float parkedDensity  = 1.0f;
@@ -41,6 +42,8 @@ struct Toggles {
     bool spawnInside    = true;
     bool keepClean      = false;
     bool boostKeyOn     = false;   // the boost key (Settings > Keys) only works when this is on
+    int   headlights    = 0;       // 0 the game decides, 1 always off, 2 always on (FORCE_CAR_LIGHTS)
+    float lightBoost    = 1.0f;    // headlight brightness, 1 = normal (SET_CAR_LIGHT_MULTIPLIER)
     bool updateNotify   = true;     // tell me when a new version is out
     bool updatePeriodic = true;     // check again every 30 minutes while playing   // the vehicle you're in never gets dirty
     bool keepWeaponsBusted = true; // give the weapons back after an arrest
@@ -102,6 +105,7 @@ struct LiveState {
     int      prop[2]      = { -1, -1 };   // hat, glasses: current index, -1 none
     int      propCount[2] = { -1, -1 };   // known number of props for this model, -1 not known yet
     int      guards       = 0;     // bodyguards alive, plus ones still loading
+    int      doorLock     = 0;     // vehicle door lock status (GET_CAR_DOOR_LOCK_STATUS): 1 unlocked, 2+ locked
 };
 
 extern Toggles g_toggles;

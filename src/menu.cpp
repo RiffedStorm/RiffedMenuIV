@@ -319,8 +319,13 @@ static void TabPlayer()
         ImGui::TableNextColumn(); Toggle(T("Seatbelt"), &g_toggles.seatbelt, T("You never fly through the windscreen in a crash."));
         ImGui::TableNextColumn(); Toggle(T("Stay on bikes"), &g_toggles.stayOnBike, T("You can't be knocked off a motorbike or bicycle."));
         ImGui::TableNextColumn(); Toggle(T("Ignored by police"), &g_toggles.ignoredByAll, T("The police ignore you, even when you shoot. People may still run away."));
+        ImGui::TableNextColumn(); Toggle(T("Invisible"), &g_toggles.invisible, T("Your character isn't drawn. People and the police still know where you are."));
         ImGui::EndTable();
     }
+    ImGui::BeginDisabled(!g_live.inGame || g_live.inVehicle);
+    if (UI::Button(T("Fall over"), ImVec2(-1, 0))) Features::Queue(Game::Ragdoll);
+    UI::Hint(T("You go limp and fall over (ragdoll), then get back up after a few seconds. On foot only."));
+    ImGui::EndDisabled();
 
     SectionTitle(T("Health & armour"));
     char ov[48];
@@ -454,6 +459,10 @@ static void TabVehicle()
         UI::ProgressBar(std::clamp(g_live.vehHealth / 1000.0f, 0.0f, 1.0f), ImVec2(-1, 0), ov);
     } else {
         ImGui::TextDisabled("%s", T("Not in a vehicle"));
+        ImGui::BeginDisabled(!g_live.inGame);
+        if (UI::Button(T("Get into the nearest vehicle"), ImVec2(-1, 0))) Features::Queue(Game::EnterNearestVehicle);
+        UI::Hint(T("Puts you in the driver's seat of the closest vehicle (within 50 m). A driver is pulled out."));
+        ImGui::EndDisabled();
     }
     if (ImGui::BeginTable("##vtoggles", 2)) {
         ImGui::TableNextColumn(); Toggle(T("Indestructible vehicle"), &g_toggles.vehicleGod, T("The vehicle you're in takes no damage, its tyres can't burst, and any damage is repaired."));
@@ -474,6 +483,36 @@ static void TabVehicle()
     if (UI::Button(T("Boost"), ImVec2(-1, 0))) Features::Queue(Game::BoostVehicle);
     UI::Hint(T("A push forward for the vehicle you're in."));
     ImGui::EndDisabled();
+
+    SectionTitle(T("Doors, tyres & lights"));
+    ImGui::BeginDisabled(!g_live.inVehicle);
+    if (UI::Button(T("Open all doors"), ImVec2(HalfWidth(), 0))) Features::Queue([] { Game::SetDoors(true); });
+    UI::Hint(T("Opens the doors, the bonnet and the boot."));
+    ImGui::SameLine();
+    if (UI::Button(T("Close all doors"), ImVec2(-1, 0))) Features::Queue([] { Game::SetDoors(false); });
+    if (UI::Button(T("Burst tyres"), ImVec2(HalfWidth(), 0))) Features::Queue([] { Game::SetTyres(true); });
+    ImGui::SameLine();
+    if (UI::Button(T("Fix tyres"), ImVec2(-1, 0))) Features::Queue([] { Game::SetTyres(false); });
+    bool locked = g_live.doorLock >= 2;
+    if (Toggle(T("Doors locked"), &locked, T("Nobody can open the doors from outside, so nobody can pull you out.")))
+        Features::Queue([locked] { Game::LockVehicle(locked); });
+    ImGui::EndDisabled();
+    {
+        float startX = ImGui::GetCursorPosX();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(T("Headlights"));
+        UI::Register(T("Headlights"));
+        const char* modes[] = { T("Automatic"), T("Always off"), T("Always on") };
+        float lw = ImGui::CalcTextSize(T("Headlights")).x + ImGui::GetStyle().ItemSpacing.x * 2;
+        float bw = (ImGui::GetContentRegionAvail().x - lw - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
+        for (int m = 0; m < 3; ++m) {
+            ImGui::SameLine(m == 0 ? startX + lw : 0.0f);
+            ImGui::PushID(m);
+            if (UI::Button(modes[m], ImVec2(m == 2 ? -1 : bw, 0), g_toggles.headlights == m ? UI::Primary : UI::Secondary)) g_toggles.headlights = m;
+            ImGui::PopID();
+        }
+        SliderF("##lightboost", &g_toggles.lightBoost, 1.0f, 5.0f, T("Headlight brightness %.1fx"));
+    }
 
     SectionTitle(T("Colours"));
     CarColours();

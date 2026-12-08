@@ -171,6 +171,15 @@ void TickPlayerExtras()
     static DWORD lastRegen = GetTickCount();
     static float healthAcc = 0, armourAcc = 0;
 
+    // Invisible: re-applied every second (a model change or a mission makes the ped visible again).
+    static int invisApplied = -1;
+    static DWORD lastInvis = 0;
+    if (g_toggles.invisible != (invisApplied == 1) || (g_toggles.invisible && GetTickCount() - lastInvis > 1000)) {
+        lastInvis = GetTickCount();
+        NATIVE(void, SET_CHAR_VISIBLE, g_ped, !g_toggles.invisible);
+        invisApplied = g_toggles.invisible ? 1 : 0;
+    }
+
     if (g_toggles.infiniteArmour) {
         unsigned ar = 0;
         NATIVE(void, GET_CHAR_ARMOUR, g_ped, &ar);
@@ -368,6 +377,27 @@ void TickKeepClean()
     float dirt = 0;
     NATIVE(void, GET_VEHICLE_DIRT_LEVEL, g_veh, &dirt);
     if (dirt > 0.0f) CleanVehicle();
+}
+
+// Headlight mode and brightness, for whatever vehicle the player is in. Applied when it changes,
+// and again every second (missions and the game itself set lights too).
+void TickLights()
+{
+    static int veh = 0, mode = 0;
+    static float boost = 1.0f;
+    static DWORD last = 0;
+    if (!g_veh) { veh = 0; return; }
+    bool custom = g_toggles.headlights != 0 || g_toggles.lightBoost != 1.0f;
+    bool changed = veh != g_veh || mode != g_toggles.headlights || boost != g_toggles.lightBoost;
+    if (!changed && (!custom || GetTickCount() - last < 1000)) return;
+    if (!custom && veh == g_veh && mode == 0 && boost == 1.0f) return;
+    last = GetTickCount();
+    // Going back to normal on this car undoes ours once; a car we just got into is left alone.
+    if (custom || veh == g_veh) {
+        NATIVE(void, FORCE_CAR_LIGHTS, g_veh, g_toggles.headlights);
+        NATIVE(void, SET_CAR_LIGHT_MULTIPLIER, g_veh, g_toggles.lightBoost);
+    }
+    veh = g_veh; mode = g_toggles.headlights; boost = g_toggles.lightBoost;
 }
 
 void TickAutoFlip()
@@ -799,6 +829,59 @@ void SetCarColour(int slot, int colour)
     c[std::clamp(slot, 0, 3)] = colour;
     if (slot < 2) NATIVE(void, CHANGE_CAR_COLOUR, g_veh, c[0], c[1]);
     else NATIVE(void, SET_EXTRA_CAR_COLOURS, g_veh, c[2], c[3]);
+}
+
+void Ragdoll()
+{
+    if (!g_ped || g_veh) return;
+    // As the story does (ray4.sco): 4 seconds, then the player gets up by himself.
+    NATIVE(void, UNLOCK_RAGDOLL, g_ped, true);
+    NATIVE(void, SWITCH_PED_TO_RAGDOLL, g_ped, 0, 4000, true, true, true, false);
+}
+
+void EnterNearestVehicle()
+{
+    if (!g_ped || g_veh) return;
+    float x, y, z;
+    NATIVE(void, GET_CHAR_COORDINATES, g_ped, &x, &y, &z);
+    int v = NATIVE(int, GET_CLOSEST_CAR, x, y, z, 50.0f, 0, 70);   // flags as drunk.sco
+    if (!VehicleExists(v) || NATIVE(bool, IS_CAR_DEAD, v)) { Features::NotifyPush(T("No vehicle nearby")); return; }
+    int driver = 0;
+    NATIVE(void, GET_DRIVER_OF_CAR, v, &driver);
+    if (driver && driver != g_ped && NATIVE(bool, DOES_CHAR_EXIST, driver)) {
+        // Put the driver on the pavement beside the car first: the seat is ours.
+        float dx, dy, dz;
+        NATIVE(void, GET_OFFSET_FROM_CAR_IN_WORLD_COORDS, v, -2.5f, 0.0f, 0.0f, &dx, &dy, &dz);
+        NATIVE(void, WARP_CHAR_FROM_CAR_TO_COORD, driver, dx, dy, dz);
+    }
+    NATIVE(void, WARP_CHAR_INTO_CAR, g_ped, v);
+    RefreshVehicle();
+    Log("Nearest vehicle: %d (driver %d) -> in it: %d", v, driver, g_veh == v);
+}
+
+void SetDoors(bool open)
+{
+    if (!VehicleExists(g_veh)) return;
+    for (int d = 0; d < 6; ++d) {            // 0-3 doors, 4 bonnet, 5 boot
+        if (open) NATIVE(void, OPEN_CAR_DOOR, g_veh, d);
+        else NATIVE(void, SHUT_CAR_DOOR, g_veh, d);
+    }
+}
+
+void SetTyres(bool burst)
+{
+    if (!VehicleExists(g_veh)) return;
+    if (burst) NATIVE(void, SET_CAN_BURST_CAR_TYRES, g_veh, true);   // Indestructible vehicle turns this off
+    for (int t = 0; t < 6; ++t) {            // front, middle (6 wheels), rear
+        if (burst) NATIVE(void, BURST_CAR_TYRE, g_veh, t);
+        else NATIVE(void, FIX_CAR_TYRE, g_veh, t);
+    }
+}
+
+void LockVehicle(bool locked)
+{
+    if (!VehicleExists(g_veh)) return;
+    NATIVE(void, LOCK_CAR_DOORS, g_veh, locked ? 2 : 1);
 }
 
 void CleanVehicle()
@@ -1434,6 +1517,7 @@ void Tick()
             TickVehicle();
             TickAutoFlip();
             TickKeepClean();
+            TickLights();
             TickNoclip();
             TickGameSpeed();
             TickSpawn();
@@ -1491,6 +1575,9 @@ void Tick()
             NATIVE(void, GET_CAR_HEALTH, g_veh, &body);
             live.vehHealth = (int)body;
             live.engHealth = NATIVE(float, GET_ENGINE_HEALTH, g_veh);
+            unsigned lock = 0;
+            NATIVE(void, GET_CAR_DOOR_LOCK_STATUS, g_veh, &lock);
+            live.doorLock = (int)lock;
             unsigned model = 0;
             NATIVE(void, GET_CAR_MODEL, g_veh, &model);
             live.vehModel = model;
