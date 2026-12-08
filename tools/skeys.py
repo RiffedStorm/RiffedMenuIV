@@ -1,5 +1,6 @@
-import re, sys, glob
-src = open('../tools/passfail.py').read().split('rows = []')[0].replace("d = sys.argv[1]", "d='.'")
+# Run inside a folder of decompiled IV scripts (<name>.txt), see README.md.
+import re, sys, glob, os
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'passfail.py')).read().split('rows = []')[0].replace("d = sys.argv[1]", "d='.'")
 exec(src)
 good=[]; bad=[]
 for path in sorted(glob.glob('*.txt')):

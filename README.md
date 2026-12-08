@@ -6,9 +6,11 @@ Press **F4** in game to open it.
 
 ## Features
 
-- **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip, invisible, fall over (ragdoll), can't drown, armed bodyguards who follow you
+- **Player:** god mode, never wanted, freeze the wanted level, infinite armour, unlimited sprint, seatbelt, stay on bikes, ignored by police, health and armour regeneration, money, noclip, invisible, fall over (ragdoll), can't drown, drunk mode, armed bodyguards who follow you
 - **Vehicle:** spawn any vehicle and star your favourites, indestructible vehicle, auto repair, auto flip, repair, clean or keep clean, flip, boost (also from a key), all four paint colours, get into the nearest vehicle, open the doors, burst or fix the tyres, lock the doors, headlights always on or off and brighter
-- **Weapons:** every weapon of the episode you're playing, quick packs, infinite ammo, refill, remove all, keep your weapons when busted
+- **Weapons:** every weapon of the episode you're playing, quick packs, infinite ammo, refill, remove all, keep your weapons when busted, rapid fire, damage multiplier, perfect accuracy, exploding bullets
+- **Combat:** silent aimbot (your shots hit the enemy nearest the crosshair, also in drive-bys) with an aim area circle, and ESP: boxes, health bars and distances for enemies, police, partners and everyone else, through walls
+- **Missions:** pass or fail the current mission, replay any story mission (and keep your story progress if you like), teleport to the objective, kill the mission's enemies, invincible partners
 - **Outfit:** change each piece of clothing, hats and glasses, play as story characters, police, gangs and more (your own clothes come back when you switch back)
 - **Teleport:** to your map marker, to saved places, or to coordinates
 - **World:** time, weather, game speed, slow motion while aiming, traffic and pedestrian amount, clear the area of cars, people or police, open all islands early, hide the HUD and radar for screenshots
@@ -58,6 +60,7 @@ You can change these keys in Settings.
 
 - **Single-player only.**
 - **Saving:** anything you change can end up in your save if you save the game. "Open all islands" stays open, like when the story unlocks them.
+- **Missions:** "Fail mission" works in every mission. "Pass mission" works in most story missions; some end at once, others skip to their last part. Replays with "Keep story progress" put the story back as it was afterwards.
 - **Playing as another character:** cutscenes only work with the main character. The menu switches you back when a mission starts. You can turn that off in the Outfit tab.
 
 ## Something not working?

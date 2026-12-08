@@ -8,4 +8,8 @@ Python 3 + `cryptography`. Run with `python3 -I`.
 3. `sco.py` decrypts .sco code; `calls.py <filter|-> <script.sco>...` lists native calls (needs `h2n.json`,
    name -> Complete Edition hash, made from a runtime scan of the native table; see docs/NOTES.md, batch 6).
 
+4. Mission pass tables (src/missionpass.cpp), run inside a folder of decompiled IV scripts (`<name>.txt`):
+   `passtable.py` prints the per-mission "passed" flag or final stage, `skeys.py` lists the missions whose debug
+   skip key leads to their pass routine.
+
 Decompiled scripts with names: github.com/0x52617665/GTAIVMissionScripts (IV/, TLAD/, TBoGT/).

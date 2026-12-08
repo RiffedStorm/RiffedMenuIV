@@ -1,5 +1,6 @@
+# Run inside a folder of decompiled IV scripts (<name>.txt), see README.md.
 import re, sys, glob, os
-src = open('../tools/passfail.py').read().split('rows = []')[0].replace("d = sys.argv[1]", "d='.'")
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'passfail.py')).read().split('rows = []')[0].replace("d = sys.argv[1]", "d='.'")
 exec(src)
 def switch_cases(body):
     out = []   # (var, case, [calls])

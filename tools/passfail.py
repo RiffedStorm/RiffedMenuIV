@@ -1,3 +1,4 @@
+# Shared helpers (function parsing, call reachability); passtable.py and skeys.py reuse the part before the main loop.
 import re, sys, os, struct, glob
 d = sys.argv[1]
 func_re = re.compile(r'^(?:void|int|float|boolean|unknown|var|char\*?|vector) (\w+)\(.*\)\s*$', re.M)
