@@ -379,22 +379,15 @@ const Pair kPolish[] = {
 
     // Combat
     { "Combat", "Walka" }, { "Aimbot", "Aimbot" },
-    { "While you aim a gun (right mouse button, on foot), the camera turns onto the target nearest the crosshair.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), kamera obraca się na cel najbliżej celownika." },
-    { "Ready.", "Gotowe." },
-    { "Setting up: aim a gun, look around in every direction, then hold the aim still for a moment (%d%%).", "Przygotowanie: wyceluj z broni, rozejrzyj się na wszystkie strony, a potem przytrzymaj celownik nieruchomo przez chwilę (%d%%)." },
-    { "Setting up starts when you aim a gun on foot.", "Przygotowanie zacznie się, gdy wycelujesz z broni pieszo." },
+    { "While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it.", "Gdy celujesz z broni (prawy przycisk myszy, pieszo), twoje strzały trafiają cel najbliżej celownika. Kamera zostaje tam, gdzie ją skierujesz." },
     { "Aim area %.0f degrees", "Obszar celowania %.0f stopni" }, { "Aim area", "Obszar celowania" },
     { "How far from the crosshair a target can be.", "Jak daleko od celownika może być cel." },
-    { "Smoothness %.0f%%", "Płynność %.0f%%" }, { "Smoothness", "Płynność" },
-    { "0% snaps onto the target at once; higher turns the camera more slowly.", "0% od razu przeskakuje na cel; więcej obraca kamerę wolniej." },
     { "Range %.0f m", "Zasięg %.0f m" }, { "Range", "Zasięg" },
     { "Aim at:", "Celuj w:" }, { "Aim at", "Celuj w" }, { "Body", "Tułów" },
     { "Enemies", "Wrogowie" }, { "Mission enemies (red on the map) and anyone who hurt you.", "Wrogowie z misji (czerwoni na mapie) i każdy, kto cię zranił." },
     { "Police", "Policja" }, { "Police officers and NOOSE.", "Policjanci i NOOSE." },
     { "Everyone else", "Wszyscy inni" }, { "People on the street. Partners and bodyguards are never targets.", "Ludzie na ulicy. Partnerzy i ochroniarze nigdy nie są celem." },
     { "Only visible targets", "Tylko widoczne cele" }, { "Skips people behind walls.", "Pomija ludzi za ścianami." },
-    { "Set up again", "Przygotuj ponownie" },
-    { "Forgets where the camera keeps its angles and looks for them again the next time you aim.", "Zapomina, gdzie kamera trzyma swoje kąty, i szuka ich znowu przy następnym celowaniu." },
 
     // Missions
     { "Missions", "Misje" }, { "Current mission", "Bieżąca misja" },

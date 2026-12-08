@@ -7,6 +7,7 @@
 #include "i18n.h"
 #include "log.h"
 #include "mem.h"
+#include "corehook.h"
 #include "menu.h"
 #include "theme.h"
 #include "update.h"
@@ -194,6 +195,7 @@ void Unload(bool* menuWasOpen)
     *menuWasOpen = Menu::IsOpen();
     Update::Stop();                        // its thread runs code in this DLL
     Game::RestoreWeaponTuning();           // the next core starts from the game's own weapon data
+    CoreHook::RemoveAll();                 // our hooks on game functions, before this DLL goes away
     if (!g_ready) return;
     Config::GiveHandoff();
     Blur::Release();

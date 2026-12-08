@@ -43,12 +43,9 @@ void TickWeaponTuning();
 void RestoreWeaponTuning();               // put the game's own weapon data back (core unload)
 namespace Combat {
 void Tick();
-// Calibration of the aiming camera: the game keeps the camera's angles in memory that no native
-// reaches. While the player aims around, Tick() looks for the fields that follow the view.
-enum CalState { kCalNone, kCalSearching, kCalReady, kCalUnavailable };
-int  CalibrationState();
-int  CalibrationProgress();               // 0-100
-void ResetCalibration();
+// The aimbot's current target point while the player aims at someone (any thread; false if none).
+// The shot hook sends the player's shots there.
+bool TargetPoint(float* out);
 }
 
 // Actions, called from queued lambdas (script thread).

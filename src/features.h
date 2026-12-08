@@ -53,14 +53,12 @@ struct Toggles {
     // Aimbot
     bool  aimbot        = false;
     float aimFov        = 15.0f;    // degrees around the crosshair
-    float aimSmooth     = 0.5f;     // 0 snaps at once, 0.95 turns slowly
     float aimDist       = 120.0f;   // metres
     int   aimBone       = 0;        // 0 head, 1 chest
     bool  aimEnemies    = true;     // mission enemies (red blips) and anyone who hurt you
     bool  aimCops       = true;
     bool  aimOthers     = false;    // everyone else
     bool  aimVisible    = true;     // only targets you can see
-    char  aimCal[64]    = "";       // where the aiming camera keeps its angles (found by calibration)
 
     // Vehicle
     bool vehicleGod     = false;

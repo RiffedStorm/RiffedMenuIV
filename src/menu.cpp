@@ -1156,27 +1156,12 @@ static void TabWorld()
 static void TabCombat()
 {
     SectionTitle(T("Aimbot"));
-    Toggle(T("Aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), the camera turns onto the target nearest the crosshair."));
-    if (g_toggles.aimbot) {
-        int st = Game::Combat::CalibrationState();
-        if (st == Game::Combat::kCalReady) {
-            ImGui::TextDisabled("%s", T("Ready."));
-        } else if (st == Game::Combat::kCalSearching) {
-            ImGui::TextWrapped(T("Setting up: aim a gun, look around in every direction, then hold the aim still for a moment (%d%%)."), Game::Combat::CalibrationProgress());
-        } else {
-            ImGui::TextWrapped("%s", T("Setting up starts when you aim a gun on foot."));
-        }
-    }
+    Toggle(T("Aimbot"), &g_toggles.aimbot, T("While you aim a gun (right mouse button, on foot), your shots hit the target nearest the crosshair. The camera stays where you point it."));
     UI::BeginSub(g_toggles.aimbot);
     ImGui::SetNextItemWidth(-1);
     UI::SliderFloat("##aimfov", &g_toggles.aimFov, 2.0f, 45.0f, T("Aim area %.0f degrees"));
     UI::Register(T("Aim area"));
     UI::Hint(T("How far from the crosshair a target can be."));
-    ImGui::SetNextItemWidth(-1);
-    float smooth = g_toggles.aimSmooth * 100.0f;
-    if (UI::SliderFloat("##aimsmooth", &smooth, 0.0f, 95.0f, T("Smoothness %.0f%%"))) g_toggles.aimSmooth = smooth / 100.0f;
-    UI::Register(T("Smoothness"));
-    UI::Hint(T("0% snaps onto the target at once; higher turns the camera more slowly."));
     ImGui::SetNextItemWidth(-1);
     UI::SliderFloat("##aimdist", &g_toggles.aimDist, 20.0f, 300.0f, T("Range %.0f m"));
     UI::Register(T("Range"));
@@ -1196,10 +1181,6 @@ static void TabCombat()
         ImGui::TableNextColumn(); Toggle(T("Everyone else"), &g_toggles.aimOthers, T("People on the street. Partners and bodyguards are never targets."));
         ImGui::TableNextColumn(); Toggle(T("Only visible targets"), &g_toggles.aimVisible, T("Skips people behind walls."));
         ImGui::EndTable();
-    }
-    if (Game::Combat::CalibrationState() == Game::Combat::kCalReady) {
-        if (UI::Button(T("Set up again"), ImVec2(-1, 0))) Features::Queue(Game::Combat::ResetCalibration);
-        UI::Hint(T("Forgets where the camera keeps its angles and looks for them again the next time you aim."));
     }
     UI::EndSub();
 }
