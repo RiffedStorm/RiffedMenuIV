@@ -77,8 +77,8 @@ Values Tuned(const Values& o)
         v.betweenShots = std::max<uint32_t>(o.betweenShots / 3, 40);
         v.fireRate = o.fireRate * 3.0f;
     }
-    // Fast reload and perfect accuracy don't touch the table: its reload times don't drive the
-    // animation, and its accuracy is the other characters' aim (the player's is the hook above).
+    // Perfect accuracy doesn't touch the table: its accuracy is the other characters' aim (the
+    // player's spread is the hook above).
     float m = std::clamp(g_toggles.damageMult, 1.0f, 10.0f);
     if (m != 1.0f) {
         v.damage = (uint16_t)std::min(65535.0f, o.damage * m);
@@ -123,25 +123,6 @@ void InstallAccuracyHook()
     Log("Weapon tuning: spread function hooked at +%X", (unsigned)(at - (uint8_t*)GetModuleHandleA(nullptr)));
 }
 
-// ---- Fast reload ------------------------------------------------------------------------------
-// Reloads are animation-driven (the table's times and the game's fast reload perk didn't change
-// them). Instead the magazine is topped up from your spare ammo just before it runs dry, so the
-// reload never has to happen. Ammo is still used up.
-void TickInstantReload()
-{
-    int me = PlayerPed();
-    if (!me || PlayerVehicle()) return;
-    unsigned weapon = 0, clip = 0, maxClip = 0, total = 0;
-    NATIVE(void, GET_CURRENT_CHAR_WEAPON, me, &weapon);
-    if (!weapon || weapon > 40) return;
-    NATIVE(void, GET_AMMO_IN_CLIP, me, weapon, &clip);
-    NATIVE(void, GET_MAX_AMMO_IN_CLIP, me, weapon, &maxClip);
-    NATIVE(void, GET_AMMO_IN_CHAR_WEAPON, me, weapon, &total);
-    if (maxClip < 2 || clip > 1 || total <= clip) return;
-    unsigned fill = std::min(maxClip, total);
-    if (fill > clip) NATIVE(void, SET_AMMO_IN_CLIP, me, weapon, fill);
-}
-
 bool AnyTuning() { return g_toggles.rapidFire || g_toggles.damageMult != 1.0f; }
 
 } // namespace
@@ -155,7 +136,6 @@ void TickWeaponTuning()
     if (g_toggles.perfectAim) InstallAccuracyHook();
     if (g_noSpread.exchange(g_toggles.perfectAim) != g_toggles.perfectAim)
         Log("Weapon tuning: player spread %s%s", g_toggles.perfectAim ? "off" : "back on", g_doAccuracyAt ? "" : " (hook missing)");
-    if (g_toggles.fastReload) TickInstantReload();
     DWORD now = GetTickCount();
     if (now - last < 500) return;
     last = now;

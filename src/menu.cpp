@@ -723,7 +723,6 @@ static void TabWeapons()
     bool tuneOk = Mem::WeaponInfoOk();
     ImGui::BeginDisabled(!tuneOk);
     if (ImGui::BeginTable("##tune", 2)) {
-        ImGui::TableNextColumn(); Toggle(T("No reloading"), &g_toggles.fastReload, T("Your magazine refills from your spare ammo, so you never have to reload. Ammo is still used up."));
         ImGui::TableNextColumn(); Toggle(T("Rapid fire"), &g_toggles.rapidFire, T("Guns fire about three times as fast."));
         ImGui::TableNextColumn(); Toggle(T("Perfect accuracy"), &g_toggles.perfectAim, T("No bullet spread for you: shots land where the crosshair points. Other people's aim is unchanged."));
         ImGui::EndTable();

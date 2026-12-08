@@ -46,7 +46,6 @@ struct Toggles {
     bool  friendliesGod = false;    // partners (blue/green blips, your group) can't be hurt
 
     // Weapon tuning (the game's weapon table: applies to everyone's guns)
-    bool  fastReload    = false;
     bool  rapidFire     = false;
     bool  perfectAim    = false;    // no spread
     float damageMult    = 1.0f;     // 1-10

@@ -387,7 +387,7 @@ void AimPoint(int ped, float* out)
     float c[3] = {};
     NATIVE(void, GET_CHAR_COORDINATES, ped, &c[0], &c[1], &c[2]);
     float b[4] = {};
-    NATIVE(void, GET_PED_BONE_POSITION, ped, g_toggles.aimBone == 0 ? 1205u : 1202u, 0.0f, 0.0f, 0.0f, b);
+    NATIVE(void, GET_PED_BONE_POSITION, ped, g_toggles.aimBone == 0 ? 1205u : 1203u, 0.0f, 0.0f, 0.0f, b);
     float dx = b[0] - c[0], dy = b[1] - c[1], dz = b[2] - c[2];
     static int bonePath = -1;
     bool boneOk = dx * dx + dy * dy + dz * dz < 2.0f && (b[0] != 0 || b[1] != 0);
@@ -486,9 +486,27 @@ void Aim(int me, const View& v, uint8_t* cam)
     // The field is the angle the camera turns towards; the view follows a frame or two later. So the
     // field is steered to the target's angle (plus the field's own offset from the view, measured
     // while we weren't writing), not pushed by the view's error every frame - that piled up and overshot.
+    // Whatever error is left once the view has settled (the offset measured a little off, or the
+    // game pulling the camera back) is fed into the offset, so it closes in on the target over time.
+    float errH = Wrap(wantH - v.heading, kTwoPi), errP = wantP - v.pitch;
+    if (g_offsetOk[0] && fabsf(errH) < 0.25f) g_offset[0] += RelScale(g_head.rel) * errH * 0.15f;
+    if (g_pitch.ok && g_offsetOk[1] && fabsf(errP) < 0.25f) g_offset[1] += RelScale(g_pitch.rel) * errP * 0.15f;
+    float* fh = FieldPtr(cam, g_head.f);
+    float* fp = g_pitch.ok ? FieldPtr(cam, g_pitch.f) : nullptr;
+    float beforeH = fh ? *fh : 0, beforeP = fp ? *fp : 0;
     Steer(g_head, wantH, k, kTwoPi);
     if (g_pitch.ok) Steer(g_pitch, wantP, k, 0);
     g_wroteFrame = g_frame;
+
+    // One sample a second while locked on: what we want, what the view shows, what the fields hold.
+    static DWORD lastSample = 0;
+    DWORD nowMs = GetTickCount();
+    if (nowMs - lastSample > 1000) {
+        lastSample = nowMs;
+        Log("Aimbot sample: target %d at %.1f m; want h %.2f p %.2f, view h %.2f p %.2f; field h %.3f->%.3f p %.3f->%.3f; offset h %.3f p %.3f",
+            best.ped, best.dist, wantH * kDeg, wantP * kDeg, v.heading * kDeg, v.pitch * kDeg, beforeH, fh ? *fh : 0, beforeP, fp ? *fp : 0,
+            g_offset[0], g_offset[1]);
+    }
 
     // How far off the view still is: logged now and then while testing.
     static float err = 0; static int n = 0;

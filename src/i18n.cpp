@@ -371,7 +371,6 @@ const Pair kPolish[] = {
 
     // Weapon tuning
     { "Weapon tuning", "Ulepszenia broni" },
-    { "No reloading", "Bez przeładowania" }, { "Your magazine refills from your spare ammo, so you never have to reload. Ammo is still used up.", "Magazynek uzupełnia się z zapasu amunicji, więc nie trzeba przeładowywać. Amunicja nadal się zużywa." },
     { "Rapid fire", "Szybki ogień" }, { "Guns fire about three times as fast.", "Broń strzela mniej więcej trzy razy szybciej." },
     { "Perfect accuracy", "Idealna celność" }, { "No bullet spread for you: shots land where the crosshair points. Other people's aim is unchanged.", "Bez rozrzutu dla ciebie: pociski trafiają tam, gdzie celownik. Celność innych się nie zmienia." },
     { "Damage %.1fx", "Obrażenia %.1fx" }, { "Damage multiplier", "Mnożnik obrażeń" },
