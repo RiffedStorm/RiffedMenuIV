@@ -1238,6 +1238,34 @@ static void TabMissions()
         ImGui::TableNextColumn(); Toggle(T("Invincible friendlies"), &g_toggles.friendliesGod, T("Your mission partners (blue or green on the map, or riding in your car) and the people following you can't be hurt."));
         ImGui::EndTable();
     }
+
+    SectionTitle(T("Replay a mission"));
+    static std::vector<std::string> titles;
+    static std::string status;
+    static int replaySel = 0;
+    Game::ReplayTitles(titles, status);
+    if (g_live.episode != 0) {
+        ImGui::TextDisabled("%s", T("Mission replay is for GTA IV's story only"));
+    } else if (titles.empty()) {
+        ImGui::TextDisabled("%s", T("Loading the mission list..."));
+    } else {
+        replaySel = std::clamp(replaySel, 0, (int)titles.size() - 1);
+        auto title = [](void*, int i) -> const char* { return titles[i].c_str(); };
+        ImGui::SetNextItemWidth(-1);
+        UI::Combo("##replay", &replaySel, title, nullptr, (int)titles.size(), 12);
+        UI::Register(T("Mission to replay"));
+        Toggle(T("Keep story progress"), &g_toggles.replayKeepStory,
+               T("After the replay the story is put back as it was, whether you pass or fail. Off: passing it counts for the story (can mix up the order of missions)."));
+        ImGui::BeginDisabled(!g_live.inGame || Game::ReplayBusy());
+        if (UI::Button(T("Start mission"), ImVec2(-1, 0))) {
+            int i = replaySel;
+            bool keep = g_toggles.replayKeepStory;
+            Features::Queue([i, keep] { Game::StartReplay(i, keep); });
+        }
+        UI::Hint(T("Starts the chosen story mission right away, also one you've already done."));
+        ImGui::EndDisabled();
+        if (!status.empty()) ImGui::TextDisabled("%s", status.c_str());
+    }
 }
 
 static void TabSettings()

@@ -30,7 +30,7 @@ std::vector<Entry>& Table()
     I("bodyguardModel", g.guardModel); B("bodyguardGod", g.guardGod);
     B("drunkWalk", g.drunkWalk); F("drunkLevel", g.drunkLevel);
     // Missions, weapon tuning, aimbot
-    B("friendliesGod", g.friendliesGod);
+    B("friendliesGod", g.friendliesGod); B("replayKeepStory", g.replayKeepStory);
     B("rapidFire", g.rapidFire); B("perfectAim", g.perfectAim); B("explodingBullets", g.explodingBullets); F("damageMult", g.damageMult);
     B("aimbot", g.aimbot); F("aimFov", g.aimFov); F("aimDistance", g.aimDist); I("aimBone", g.aimBone);
     B("aimEnemies", g.aimEnemies); B("aimCops", g.aimCops); B("aimOthers", g.aimOthers); B("aimVisible", g.aimVisible); B("aimCircle", g.aimCircle);

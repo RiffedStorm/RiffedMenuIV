@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // Game features. Everything here except the vehicle table runs on ScriptHook's script thread
@@ -38,7 +39,12 @@ void KillMissionEnemies();
 enum class MissionResult { Done, NoMission, Unsupported };
 MissionResult MissionPass();               // sets the mission's own "passed" flag / final stage (85 story missions)
 MissionResult MissionFail();
-void TickMissionPass();                    // script tick: falls back to the table if the debug skip wasn't taken               // runs the mission's own death/arrest fail path (any mission)
+void TickMissionPass();
+// Mission replay (missionreplay.cpp). Titles are filled on the script thread (game text).
+void ReplayTitles(std::vector<std::string>& out, std::string& status);
+bool ReplayBusy();
+void StartReplay(int index, bool keepStory);
+void TickReplay();                    // script tick: falls back to the table if the debug skip wasn't taken               // runs the mission's own death/arrest fail path (any mission)
 const char* MissionName();                // script name of the running mission ("" none), any thread
 
 // Drunk (game.cpp), weapon tuning (weapontune.cpp), aimbot (combat.cpp).

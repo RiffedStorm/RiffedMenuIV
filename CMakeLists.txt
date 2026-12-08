@@ -54,7 +54,8 @@ add_library(core_objs OBJECT
     src/blur.cpp
     src/locations.cpp src/update.cpp
     src/mem.cpp src/mission.cpp
-    src/missionpass.cpp src/combat.cpp src/weapontune.cpp
+    src/missionpass.cpp
+    src/missionreplay.cpp src/combat.cpp src/weapontune.cpp
     src/corehook.cpp src/esp.cpp)
 target_link_libraries(core_objs PUBLIC imgui minhook)
 target_compile_options(core_objs PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts ${WARNINGS})

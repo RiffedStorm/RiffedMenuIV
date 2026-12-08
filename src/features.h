@@ -43,6 +43,7 @@ struct Toggles {
     float drunkLevel    = 0.45f;    // drunk camera strength (the dates use 0.2-0.7)
 
     // Missions
+    bool  replayKeepStory = true;   // mission replay puts the story variables back afterwards
     bool  friendliesGod = false;    // partners (blue/green blips, your group) can't be hurt
 
     // Weapon tuning (the game's weapon table: applies to everyone's guns)

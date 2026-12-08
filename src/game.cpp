@@ -1737,6 +1737,7 @@ void Tick()
             TickDrunk();
             TickMission();
             TickMissionPass();
+            TickReplay();
             Combat::Tick();
             Esp::Tick();
         }
