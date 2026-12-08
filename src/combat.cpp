@@ -426,45 +426,96 @@ void AimPoint(int ped, float* out)
     out[2] += g_toggles.aimBone == 0 ? 0.6f : 0.2f;
 }
 
-// Field offsets from the view angles (field = RelScale * view angle + offset), refreshed on frames we
-// didn't write the field.
-uint32_t g_frame = 0, g_wroteFrame = 0;
-uint8_t* g_aimCam = nullptr;
-float g_offset[2] = {};
-bool  g_offsetOk[2] = {};
+// Every aiming camera object gets steered, each from its own matrix: during the zoom-in the game blends
+// two of them, and steering only GET_GAME_CAM_CHILD's lost the lock once the blend ended.
+// Per camera: field = RelScale * view angle + offset, the offset measured on frames we didn't write.
+struct Steering { float offset[2] = {}; bool ok[2] = {}; uint32_t wrote = 0; };
+std::map<uint8_t*, Steering> g_steer;
+uint32_t g_frame = 0;
 
-void MeasureOffsets(const View& v, uint8_t* cam)
+void MeasureOffsets(Steering& st, const View& v, uint8_t* cam)
 {
-    g_aimCam = cam;
     const Found* fs[2] = { &g_head, &g_pitch };
     for (int i = 0; i < 2; ++i) {
-        g_offsetOk[i] = false;
+        st.ok[i] = false;
         if (!fs[i]->ok) continue;
         float* p = FieldPtr(cam, fs[i]->f);
         if (!p) continue;
         float k = RelScale(fs[i]->rel);
-        g_offset[i] = i == 0 ? Wrap(*p - k * v.heading, kTwoPi * fabsf(k)) : *p - k * v.pitch;
-        g_offsetOk[i] = true;
+        st.offset[i] = i == 0 ? Wrap(*p - k * v.heading, kTwoPi * fabsf(k)) : *p - k * v.pitch;
+        st.ok[i] = true;
     }
 }
 
-void Steer(const Found& f, float want, float rate, float period)
+// Turns one camera towards a world point. Returns the view's angles (for the log).
+void SteerCam(uint8_t* cam, const View& camView, const float* pt, float rate, float* outWant)
 {
-    int i = &f == &g_head ? 0 : 1;
-    float* p = g_offsetOk[i] ? FieldPtr(g_aimCam, f.f) : nullptr;
-    if (!p) return;
-    float k = RelScale(f.rel);
-    float target = k * want + g_offset[i];
-    float d = target - *p;
-    if (period > 0) d = Wrap(d, period * fabsf(k));
-    *p += d * rate;
+    Steering& st = g_steer[cam];
+    if (g_frame - st.wrote > 2) MeasureOffsets(st, camView, cam);
+    float dx = pt[0] - camView.pos[0], dy = pt[1] - camView.pos[1], dz = pt[2] - camView.pos[2];
+    float want[2] = { atan2f(-dx, dy), atan2f(dz, sqrtf(dx * dx + dy * dy)) };
+    float view[2] = { camView.heading, camView.pitch };
+    const Found* fs[2] = { &g_head, &g_pitch };
+    for (int i = 0; i < 2; ++i) {
+        if (!fs[i]->ok || !st.ok[i]) continue;
+        float* p = FieldPtr(cam, fs[i]->f);
+        if (!p) continue;
+        float k = RelScale(fs[i]->rel);
+        // Error left once the view settled feeds the offset, so it closes in over time.
+        float err = i == 0 ? Wrap(want[i] - view[i], kTwoPi) : want[i] - view[i];
+        if (fabsf(err) < 0.25f) st.offset[i] += k * err * 0.15f;
+        float d = k * want[i] + st.offset[i] - *p;
+        if (i == 0) d = Wrap(d, kTwoPi * fabsf(k));
+        *p += d * rate;
+    }
+    st.wrote = g_frame;
+    if (outWant) { outWant[0] = want[0]; outWant[1] = want[1]; }
+}
+
+// All aiming camera objects in the pool (same vtable as the calibrated one).
+void AimCams(std::vector<uint8_t*>& out)
+{
+    out.clear();
+    Mem::Pool* cp = Mem::CamPool();
+    if (!cp) return;
+    for (int i = 0; i < cp->size; ++i) {
+        uint8_t* o = (uint8_t*)Mem::PoolSlot(cp, i);
+        if (o && Mem::Readable(o, 0x400) && *(uintptr_t*)o - ExeBase() == g_head.vt) out.push_back(o);
+    }
+}
+
+// Once in a while: every camera in the pool, to see which one the screen shows.
+void LogCams(const View& gv)
+{
+    static int times = 0;
+    static DWORD aimingSince = 0, last = 0;
+    DWORD now = GetTickCount();
+    if (times >= 3 || now - last < 3000) return;
+    if (!aimingSince || now - aimingSince > 4000) { aimingSince = now; return; }   // a fresh aim
+    if (now - aimingSince < 1500) return;                                           // fully aimed by now
+    last = now; ++times; aimingSince = 0;
+    Mem::Pool* cp = Mem::CamPool();
+    if (!cp || g_posOff < 0 || g_fwdRow < 0) return;
+    int game = 0, child = 0, root = 0;
+    NATIVE(void, GET_GAME_CAM, &game);
+    NATIVE(void, GET_GAME_CAM_CHILD, &child);
+    NATIVE(void, GET_ROOT_CAM, &root);
+    Log("Aimbot cameras (game %d, child %d, root %d; game view pos %.1f %.1f %.1f h %.1f p %.1f):", game, child, root,
+        gv.pos[0], gv.pos[1], gv.pos[2], gv.heading * kDeg, gv.pitch * kDeg);
+    for (int i = 0; i < cp->size; ++i) {
+        uint8_t* o = (uint8_t*)Mem::PoolSlot(cp, i);
+        if (!o || !Mem::Readable(o, 0x400)) continue;
+        const float* pos = (const float*)(o + g_posOff);
+        const float* f = (const float*)(o + g_posOff - 0x30 + g_fwdRow * 0x10);
+        Log("  handle %d vt +%X pos %.1f %.1f %.1f h %.1f p %.1f  +304 %.3f +308 %.3f", Mem::PoolHandle(cp, i),
+            (unsigned)(*(uintptr_t*)o - ExeBase()), pos[0], pos[1], pos[2], atan2f(-f[0], f[1]) * kDeg,
+            asinf(std::clamp(f[2], -1.0f, 1.0f)) * kDeg, *(float*)(o + 0x304), *(float*)(o + 0x308));
+    }
 }
 
 void Aim(int me, const View& v, uint8_t* cam)
 {
     ++g_frame;
-    // Two frames without our writes: the view has caught up with the field, so the offsets are true.
-    if (cam != g_aimCam || g_frame - g_wroteFrame > 2) MeasureOffsets(v, cam);
     RefreshBlips();
     Mem::Pool* pool = Mem::PedPool();
     if (!pool) return;
@@ -509,32 +560,24 @@ void Aim(int me, const View& v, uint8_t* cam)
     }
     if (!lockedOk && g_locked != best.ped) g_locked = best.ped;
 
-    float dx = best.x - v.pos[0], dy = best.y - v.pos[1], dz = best.z - v.pos[2];
-    float wantH = atan2f(-dx, dy), wantP = atan2f(dz, sqrtf(dx * dx + dy * dy));
     float k = 1.0f - std::clamp(g_toggles.aimSmooth, 0.0f, 0.95f);
-    // The field is the angle the camera turns towards; the view follows a frame or two later. So the
-    // field is steered to the target's angle (plus the field's own offset from the view, measured
-    // while we weren't writing), not pushed by the view's error every frame - that piled up and overshot.
-    // Whatever error is left once the view has settled (the offset measured a little off, or the
-    // game pulling the camera back) is fed into the offset, so it closes in on the target over time.
-    float errH = Wrap(wantH - v.heading, kTwoPi), errP = wantP - v.pitch;
-    if (g_offsetOk[0] && fabsf(errH) < 0.25f) g_offset[0] += RelScale(g_head.rel) * errH * 0.15f;
-    if (g_pitch.ok && g_offsetOk[1] && fabsf(errP) < 0.25f) g_offset[1] += RelScale(g_pitch.rel) * errP * 0.15f;
+    float pt[3] = { best.x, best.y, best.z };
+    float want[2] = {};
     float* fh = FieldPtr(cam, g_head.f);
-    float* fp = g_pitch.ok ? FieldPtr(cam, g_pitch.f) : nullptr;
-    float beforeH = fh ? *fh : 0, beforeP = fp ? *fp : 0;
-    Steer(g_head, wantH, k, kTwoPi);
-    if (g_pitch.ok) Steer(g_pitch, wantP, k, 0);
-    g_wroteFrame = g_frame;
+    float beforeH = fh ? *fh : 0;
+    SteerCam(cam, v, pt, k, want);
+    std::vector<uint8_t*> cams;
+    AimCams(cams);
+    for (uint8_t* o : cams) if (o != cam) SteerCam(o, AimCamView(v, o), pt, k, nullptr);
+    float wantH = want[0], wantP = want[1];
 
     // One sample a second while locked on: what we want, what the view shows, what the fields hold.
     static DWORD lastSample = 0;
     DWORD nowMs = GetTickCount();
     if (nowMs - lastSample > 1000) {
         lastSample = nowMs;
-        Log("Aimbot sample: target %d at %.1f m; want h %.2f p %.2f, view h %.2f p %.2f; field h %.3f->%.3f p %.3f->%.3f; offset h %.3f p %.3f",
-            best.ped, best.dist, wantH * kDeg, wantP * kDeg, v.heading * kDeg, v.pitch * kDeg, beforeH, fh ? *fh : 0, beforeP, fp ? *fp : 0,
-            g_offset[0], g_offset[1]);
+        Log("Aimbot sample: target %d at %.1f m; want h %.2f p %.2f, view h %.2f p %.2f; field h %.3f->%.3f; %d aiming cameras steered",
+            best.ped, best.dist, wantH * kDeg, wantP * kDeg, v.heading * kDeg, v.pitch * kDeg, beforeH, fh ? *fh : 0, (int)cams.size());
     }
 
     // How far off the view still is: logged now and then while testing.
@@ -592,6 +635,7 @@ void Tick()
     // game camera's position, and the same angle from another spot points elsewhere (the lock was
     // only right during the zoom-in).
     View av = AimCamView(v, cam);
+    LogCams(v);
 
     if (g_state == kCalSearching) { Calibrate(v, cam, std::min(Mem::CamPool()->itemSize, 0x800)); return; }
     if (g_state != kCalReady) return;
