@@ -39,6 +39,35 @@ struct View { bool ok = false; float pos[3]{}, fwd[3]{}; float heading = 0, pitc
 int g_posOff = -1;       // offset of the matrix position row in the camera object
 int g_fwdRow = -1;       // 0..2: which row (posOff - 0x30 + row*0x10) points forward
 
+// The aiming camera's own matrix (same CCam layout: rows at +0x10, position row g_posOff). Falls back
+// to the game camera's view if it doesn't look like a camera matrix.
+View AimCamView(const View& game, uint8_t* cam)
+{
+    if (g_posOff < 0 || g_fwdRow < 0 || !cam) return game;
+    const float* pos = (const float*)(cam + g_posOff);
+    const float* f = (const float*)(cam + g_posOff - 0x30 + g_fwdRow * 0x10);
+    float len = sqrtf(Dot(f, f));
+    float d[3] = { pos[0] - game.pos[0], pos[1] - game.pos[1], pos[2] - game.pos[2] };
+    float dist = sqrtf(Dot(d, d));
+    bool ok = std::isfinite(len) && fabsf(len - 1.0f) < 0.05f && dist < 6.0f;
+    static int logged = 0;
+    DWORD now = GetTickCount();
+    static DWORD lastLog = 0;
+    if (logged < 6 && now - lastLog > 700) {
+        ++logged; lastLog = now;
+        Log("Aimbot: aiming camera %s: %.2f m from the game camera, forward %.1f degrees apart",
+            ok ? "matrix used" : "matrix NOT usable", dist, acosf(std::clamp(Dot(f, game.fwd) / (len > 0 ? len : 1), -1.0f, 1.0f)) * kDeg);
+    }
+    if (!ok) return game;
+    View v;
+    memcpy(v.pos, pos, 12);
+    for (int i = 0; i < 3; ++i) v.fwd[i] = f[i] / len;
+    v.heading = atan2f(-v.fwd[0], v.fwd[1]);
+    v.pitch = asinf(std::clamp(v.fwd[2], -1.0f, 1.0f));
+    v.ok = true;
+    return v;
+}
+
 uint8_t* CamObject(int handle)
 {
     if (!handle) return nullptr;
@@ -559,6 +588,10 @@ void Tick()
             !v.ok ? "no camera view" : "no aiming camera object", game, child, cp ? cp->size : 0, cp ? cp->itemSize : 0, g_posOff, g_fwdRow);
     }
     if (!v.ok || !cam) return;
+    // Aim from the aiming camera itself: once fully aimed it sits over the shoulder, away from the
+    // game camera's position, and the same angle from another spot points elsewhere (the lock was
+    // only right during the zoom-in).
+    View av = AimCamView(v, cam);
 
     if (g_state == kCalSearching) { Calibrate(v, cam, std::min(Mem::CamPool()->itemSize, 0x800)); return; }
     if (g_state != kCalReady) return;
@@ -568,7 +601,7 @@ void Tick()
         if (warned != vt) { warned = vt; Log("Aimbot: aiming camera +%X isn't the calibrated one (+%X), not aiming", vt, g_head.vt); }
         return;
     }
-    Aim(me, v, cam);
+    Aim(me, av, cam);
 }
 
 }
