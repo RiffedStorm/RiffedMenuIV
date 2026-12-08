@@ -97,6 +97,7 @@ View ReadView(int me)
 // ---------------------------------------------------------------------------------------------
 struct Target { int ped; float x, y, z, dist, angle; };
 std::set<int> g_enemyBlips, g_friendBlips;
+std::set<int> g_enemyCars;                      // vehicles with an enemy blip: everyone inside is an enemy
 DWORD g_blipsAt = 0;
 std::map<int, DWORD> g_attackers;
 std::map<int, std::pair<DWORD, bool>> g_seen;   // visibility cache
@@ -111,10 +112,13 @@ void RefreshBlips()
     g_blipsAt = now;
     std::vector<BlipInfo> blips;
     ScanBlips(blips);
-    g_enemyBlips.clear(); g_friendBlips.clear();
+    g_enemyBlips.clear(); g_friendBlips.clear(); g_enemyCars.clear();
     for (const BlipInfo& b : blips) {
         int ped = b.type == kBlipChar ? b.entity : 0;
-        if (b.type == kBlipCar && b.entity && NATIVE(bool, DOES_VEHICLE_EXIST, b.entity)) NATIVE(void, GET_DRIVER_OF_CAR, b.entity, &ped);
+        if (b.type == kBlipCar && b.entity && NATIVE(bool, DOES_VEHICLE_EXIST, b.entity)) {
+            NATIVE(void, GET_DRIVER_OF_CAR, b.entity, &ped);
+            if (!FriendlyBlipColour(b.colour) && b.colour != 5) g_enemyCars.insert(b.entity);
+        }
         if (!ped) continue;
         if (FriendlyBlipColour(b.colour)) g_friendBlips.insert(ped);
         else if (b.colour != 5) g_enemyBlips.insert(ped);
@@ -130,7 +134,9 @@ bool Allowed(int me, int ped)
     DWORD now = GetTickCount();
     if (NATIVE(bool, HAS_CHAR_BEEN_DAMAGED_BY_CHAR, me, ped, false)) g_attackers[ped] = now;
     bool attacker = g_attackers.count(ped) && now - g_attackers[ped] < 30000;
-    if (g_enemyBlips.count(ped) || attacker) return g_toggles.aimEnemies;
+    int car = 0;
+    if (!g_enemyCars.empty() && NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped)) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
+    if (g_enemyBlips.count(ped) || attacker || (car && g_enemyCars.count(car))) return g_toggles.aimEnemies;
     unsigned type = 0;
     NATIVE(void, GET_PED_TYPE, ped, &type);
     if (type == 6) return g_toggles.aimCops;
@@ -143,7 +149,9 @@ bool Visible(int me, int ped)
     auto it = g_seen.find(ped);
     if (it != g_seen.end() && now - it->second.first < 150) return it->second.second;
     // The player's own "spotted" list isn't always kept up, so it also counts when they can see us.
-    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped) || NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, ped, me);
+    // People in vehicles (helicopter crews...) rarely count as "spotted": on screen is enough for them.
+    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped) || NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, ped, me) ||
+               (NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped) && NATIVE(bool, IS_CHAR_ON_SCREEN, ped));
     g_seen[ped] = { now, vis };
     return vis;
 }
@@ -152,12 +160,13 @@ bool Visible(int me, int ped)
 void AimPoint(int ped, float* out)
 {
     float c[3] = {};
-    NATIVE(void, GET_CHAR_COORDINATES, ped, &c[0], &c[1], &c[2]);
+    bool inCar = CharPosition(ped, c);
     float b[4] = {};
     NATIVE(void, GET_PED_BONE_POSITION, ped, g_toggles.aimBone == 0 ? 1205u : 1203u, 0.0f, 0.0f, 0.0f, b);
     float dx = b[0] - c[0], dy = b[1] - c[1], dz = b[2] - c[2];
     static int bonePath = -1;
-    bool boneOk = dx * dx + dy * dy + dz * dz < 2.0f && (b[0] != 0 || b[1] != 0);
+    // In a vehicle the seat can be metres from the vehicle's centre (helicopters, buses).
+    bool boneOk = dx * dx + dy * dy + dz * dz < (inCar ? 36.0f : 2.0f) && (b[0] != 0 || b[1] != 0);
     if (bonePath != (int)boneOk) { bonePath = boneOk; Log("Aimbot: aiming at %s", boneOk ? "the bone position" : "a point above the body (no bone position)"); }
     if (boneOk) { memcpy(out, b, 12); return; }
     memcpy(out, c, 12);
@@ -197,7 +206,7 @@ void Pick(int me, const View& v)
         if (ped == me || !NATIVE(bool, DOES_CHAR_EXIST, ped) || NATIVE(bool, IS_CHAR_DEAD, ped) || NATIVE(bool, IS_CHAR_INJURED, ped)) continue;
         // Rough check on the body position first (cheap), then the exact aim point.
         float body[3] = {};
-        NATIVE(void, GET_CHAR_COORDINATES, ped, &body[0], &body[1], &body[2]);
+        CharPosition(ped, body);
         float bd[3] = { body[0] - v.pos[0], body[1] - v.pos[1], body[2] - v.pos[2] };
         float bdist = sqrtf(Dot(bd, bd));
         if (bdist < 1.0f || bdist > g_toggles.aimDist + 2.0f || Dot(bd, v.fwd) / bdist < cosFov - 0.05f) continue;

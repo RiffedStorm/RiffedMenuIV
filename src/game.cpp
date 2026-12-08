@@ -485,6 +485,20 @@ void TickSpawn()
 int PlayerPed() { return g_ped; }
 int PlayerIndex() { return g_player; }
 int PlayerVehicle() { return g_veh; }
+
+bool CharPosition(int ped, float* out)
+{
+    if (NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped)) {
+        int car = 0;
+        NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
+        if (car && NATIVE(bool, DOES_VEHICLE_EXIST, car)) {
+            NATIVE(void, GET_CAR_COORDINATES, car, &out[0], &out[1], &out[2]);
+            return true;
+        }
+    }
+    NATIVE(void, GET_CHAR_COORDINATES, ped, &out[0], &out[1], &out[2]);
+    return false;
+}
 bool GameFocused() { return GameHasKeys(); }
 
 void FullHealth(){ if (g_ped) NATIVE(void, SET_CHAR_HEALTH, g_ped, 200u); }

@@ -41,7 +41,7 @@ SRWLOCK g_lock = SRWLOCK_INIT;
 Frame   g_frame;            // read by Draw (render thread)
 
 // Script thread only.
-std::set<int> g_enemyBlips, g_friendBlips;
+std::set<int> g_enemyBlips, g_friendBlips, g_enemyCars;
 std::map<int, DWORD> g_attackers;
 std::map<int, int> g_maxHealth;                       // first health seen per ped = its full health
 std::map<int, std::pair<DWORD, bool>> g_seen;         // visibility cache
@@ -54,23 +54,28 @@ void RefreshBlips()
     at = now;
     std::vector<BlipInfo> blips;
     ScanBlips(blips);
-    g_enemyBlips.clear(); g_friendBlips.clear();
+    g_enemyBlips.clear(); g_friendBlips.clear(); g_enemyCars.clear();
     for (const BlipInfo& b : blips) {
         int ped = b.type == kBlipChar ? b.entity : 0;
-        if (b.type == kBlipCar && b.entity && NATIVE(bool, DOES_VEHICLE_EXIST, b.entity)) NATIVE(void, GET_DRIVER_OF_CAR, b.entity, &ped);
+        if (b.type == kBlipCar && b.entity && NATIVE(bool, DOES_VEHICLE_EXIST, b.entity)) {
+            NATIVE(void, GET_DRIVER_OF_CAR, b.entity, &ped);
+            if (!FriendlyBlipColour(b.colour) && b.colour != 5) g_enemyCars.insert(b.entity);
+        }
         if (!ped) continue;
         if (FriendlyBlipColour(b.colour)) g_friendBlips.insert(ped);
         else if (b.colour != 5) g_enemyBlips.insert(ped);
     }
 }
 
-Kind Classify(int me, int ped, int group)
+Kind Classify(int me, int ped, int group, bool inCar)
 {
     if (g_friendBlips.count(ped) || IsBodyguard(ped) || (group && NATIVE(bool, IS_GROUP_MEMBER, ped, group))) return kFriend;
     DWORD now = GetTickCount();
     if (NATIVE(bool, HAS_CHAR_BEEN_DAMAGED_BY_CHAR, me, ped, false)) g_attackers[ped] = now;
     auto a = g_attackers.find(ped);
-    if (g_enemyBlips.count(ped) || (a != g_attackers.end() && now - a->second < 30000)) return kEnemy;
+    int car = 0;
+    if (inCar && !g_enemyCars.empty()) NATIVE(void, GET_CAR_CHAR_IS_USING, ped, &car);
+    if (g_enemyBlips.count(ped) || (a != g_attackers.end() && now - a->second < 30000) || (car && g_enemyCars.count(car))) return kEnemy;
     unsigned type = 0;
     NATIVE(void, GET_PED_TYPE, ped, &type);
     return type == 6 ? kCop : kOther;
@@ -92,7 +97,8 @@ bool Visible(int me, int ped)
     DWORD now = GetTickCount();
     auto it = g_seen.find(ped);
     if (it != g_seen.end() && now - it->second.first < 200) return it->second.second;
-    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped) || NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, ped, me);
+    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped) || NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, ped, me) ||
+               (NATIVE(bool, IS_CHAR_IN_ANY_CAR, ped) && NATIVE(bool, IS_CHAR_ON_SCREEN, ped));
     g_seen[ped] = { now, vis };
     return vis;
 }
@@ -127,20 +133,25 @@ void Tick()
             int ped = Mem::PoolHandle(pool, i);
             if (ped == me || !NATIVE(bool, DOES_CHAR_EXIST, ped) || NATIVE(bool, IS_CHAR_DEAD, ped)) continue;
             float c[3] = {};
-            NATIVE(void, GET_CHAR_COORDINATES, ped, &c[0], &c[1], &c[2]);
+            bool inCar = CharPosition(ped, c);
             float d[3] = { c[0] - f.pos[0], c[1] - f.pos[1], c[2] - f.pos[2] };
             float dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             if (dist > range || dist < 0.5f) continue;
             if (d[0] * f.fwd[0] + d[1] * f.fwd[1] + d[2] * f.fwd[2] < 0) continue;     // behind the camera
-            Kind k = Classify(me, ped, group);
+            Kind k = Classify(me, ped, group, inCar);
             if (!Wanted(k)) continue;
             Person p{};
             float h[4] = {};
             NATIVE(void, GET_PED_BONE_POSITION, ped, 1205u, 0.0f, 0.0f, 0.0f, h);
             float hd = (h[0] - c[0]) * (h[0] - c[0]) + (h[1] - c[1]) * (h[1] - c[1]) + (h[2] - c[2]) * (h[2] - c[2]);
-            if (hd > 4.0f || (h[0] == 0 && h[1] == 0)) { h[0] = c[0]; h[1] = c[1]; h[2] = c[2] + 0.7f; }
+            bool headOk = hd < (inCar ? 36.0f : 4.0f) && (h[0] != 0 || h[1] != 0);
+            if (!headOk) { h[0] = c[0]; h[1] = c[1]; h[2] = c[2] + (inCar ? 0.5f : 0.7f); }
             p.head[0] = h[0]; p.head[1] = h[1]; p.head[2] = h[2] + 0.18f;
-            p.feet[0] = c[0]; p.feet[1] = c[1]; p.feet[2] = c[2] - 1.0f;
+            if (inCar) {        // seated: a shorter box from the head down to the seat
+                p.feet[0] = h[0]; p.feet[1] = h[1]; p.feet[2] = h[2] - 0.75f;
+            } else {
+                p.feet[0] = c[0]; p.feet[1] = c[1]; p.feet[2] = c[2] - 1.0f;
+            }
             // A lying character: the head is about as low as the body.
             if (p.head[2] - p.feet[2] < 0.6f) p.head[2] = p.feet[2] + 0.6f;
             unsigned hp = 0;

@@ -119,6 +119,9 @@ void AddBodyguard(uint32_t model, const std::vector<int>& weapons);   // waits f
 void DismissBodyguards();                         // they leave the group and walk off
 int  BodyguardCount();                            // alive + still loading
 bool IsBodyguard(int ped);
+// Where a character is, also inside a vehicle (GET_CHAR_COORDINATES doesn't follow them there: the
+// vehicle's position is used). Returns true if they're in a vehicle.
+bool CharPosition(int ped, float* out);
 
 // The game's car paint palette, read from common\data\carcols.dat (index = colour id).
 struct CarColour { unsigned char r, g, b; };
