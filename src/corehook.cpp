@@ -16,6 +16,13 @@ bool Add(const char* name, const char* pattern, void* detour, void** original)
 {
     uint8_t* at = Mem::Find(name, pattern);
     if (!at) return false;
+    return AddAt(name, at, detour, original);
+}
+
+bool AddAt(const char* name, void* target, void* detour, void** original)
+{
+    uint8_t* at = (uint8_t*)target;
+    if (!at) return false;
     if (!g_inited) {
         MH_STATUS s = MH_Initialize();
         if (s != MH_OK && s != MH_ERROR_ALREADY_INITIALIZED) { Log("Hooks: MinHook init failed (%s)", MH_StatusToString(s)); return false; }

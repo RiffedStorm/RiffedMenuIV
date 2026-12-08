@@ -1736,6 +1736,7 @@ void Tick()
             TickBodyguards();
             TickDrunk();
             TickMission();
+            TickMissionPass();
             Combat::Tick();
             Esp::Tick();
         }

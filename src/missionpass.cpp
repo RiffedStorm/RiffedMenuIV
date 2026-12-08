@@ -11,11 +11,21 @@
 // of the thread's stack, +0x58) were taken per mission from the decompiled scripts
 // (github.com/0x52617665/GTAIVMissionScripts, tools/passtable.py); each entry also lists statics that
 // main() sets to fixed values, which must match before we write anything (catches other script versions).
+//
+// Instant pass where possible: 27 scripts still check Rockstar's debug key S (IS_KEYBOARD_KEY_PRESSED /
+// JUST_PRESSED(31)) and call their own pass routine on it (tools/skeys.py). Those natives are hooked
+// (handler(ctx): ctx+0 result ptr, ctx+8 args) and answer "pressed" to the mission thread only, for
+// a moment. If the script never asked within 3 s, the table entry above is used instead.
 #include "game.h"
+#include "features.h"
+#include "i18n.h"
+#include "corehook.h"
 #include "log.h"
+#include "scripthook.h"
 #include "mem.h"
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -118,6 +128,79 @@ const PassEntry kPass[] = {
     { "vlad4", 2177, 1, { { 6, 0x00000003 }, { 25, 0xFFFFFFFF }, { 39, 0x43160000 } } },   // flag
 };
 
+const char* const kDebugSkip[] = {
+    "bell7", "bernie1", "bernie2", "bernie3", "brucie2", "brucie5m", "cia1", "cia3", "cia4", "derrick2", "elizabeta1",
+    "elizabeta2", "elizabeta4", "faustin2", "faustin5", "francis1", "francis4", "francis6", "gambetti1", "jacob1",
+    "jacob2", "jimmy3", "packie2", "playboy2", "roman11", "roman3", "roman9",
+};
+
+struct NativeCtx { uint32_t* result; int argc; uint32_t* args; };
+using NativeFn = void(__cdecl*)(NativeCtx*);
+NativeFn g_keyPressed = nullptr, g_keyJust = nullptr;
+void** g_curThread = nullptr;                 // the script thread running right now (GTAIV.exe global)
+std::atomic<void*> g_skipThread{ nullptr };   // the mission thread that gets the "S" press
+std::atomic<DWORD> g_skipUntil{ 0 };
+std::atomic<int>   g_skipReads{ 0 };          // times the mission asked while armed
+std::atomic<bool>  g_justGiven{ false };
+bool g_keyHooks = false;
+std::string g_fallbackScript;                 // script thread only
+DWORD g_fallbackAt = 0;
+
+bool Armed()
+{
+    void* t = g_skipThread.load(std::memory_order_relaxed);
+    return t && g_curThread && *g_curThread == t && GetTickCount() < g_skipUntil.load(std::memory_order_relaxed);
+}
+
+void __cdecl KeyPressedHook(NativeCtx* c)
+{
+    g_keyPressed(c);
+    if (c && c->args && c->args[0] == 31 && Armed()) {
+        g_skipReads.fetch_add(1, std::memory_order_relaxed);
+        *c->result = 1;
+    }
+}
+
+void __cdecl KeyJustHook(NativeCtx* c)
+{
+    g_keyJust(c);
+    if (c && c->args && c->args[0] == 31 && Armed()) {
+        g_skipReads.fetch_add(1, std::memory_order_relaxed);
+        if (!g_justGiven.exchange(true)) *c->result = 1;
+    }
+}
+
+// HAS_DEATHARREST_EXECUTED's handler starts `call A`; A starts `call B`; B is `jmp C`; C is
+// `mov eax, [current thread]; ret`. Followed byte by byte, every step checked.
+void** FindCurrentThreadGlobal()
+{
+    auto follow = [](uint8_t* p, uint8_t op) -> uint8_t* {
+        if (!p || !Mem::Readable(p, 5) || p[0] != op) return nullptr;
+        return p + 5 + *(int32_t*)(p + 1);
+    };
+    uint8_t* h = (uint8_t*)SH::Resolve("HAS_DEATHARREST_EXECUTED");
+    uint8_t* a = follow(h, 0xE8);
+    uint8_t* b = follow(a, 0xE8);
+    uint8_t* c = follow(b, 0xE9);
+    if (!c || !Mem::Readable(c, 6) || c[0] != 0xA1 || c[5] != 0xC3) return nullptr;
+    void** g = *(void***)(c + 1);
+    return Mem::Readable(g, 4) ? g : nullptr;
+}
+
+bool InstallKeyHooks()
+{
+    static bool tried = false;
+    if (tried) return g_keyHooks;
+    tried = true;
+    g_curThread = FindCurrentThreadGlobal();
+    if (!g_curThread) { Log("Mission pass: current script thread not found, debug skip off"); return false; }
+    g_keyHooks = CoreHook::AddAt("debug key S (pressed)", SH::Resolve("IS_KEYBOARD_KEY_PRESSED"), (void*)&KeyPressedHook, (void**)&g_keyPressed) &&
+                 CoreHook::AddAt("debug key S (just pressed)", SH::Resolve("IS_KEYBOARD_KEY_JUST_PRESSED"), (void*)&KeyJustHook, (void**)&g_keyJust);
+    return g_keyHooks;
+}
+
+MissionResult PassByTable(uint8_t* t, const std::string& name);
+
 uint8_t* MissionThread(std::string* name)
 {
     std::vector<Mem::ScriptThread> v;
@@ -161,6 +244,40 @@ MissionResult MissionPass()
     std::string name;
     uint8_t* t = MissionThread(&name);
     if (!t) return MissionResult::NoMission;
+    bool debugKey = false;
+    for (const char* n : kDebugSkip) debugKey |= _stricmp(n, name.c_str()) == 0;
+    if (debugKey && InstallKeyHooks()) {
+        g_skipReads = 0;
+        g_justGiven = false;
+        g_skipUntil = GetTickCount() + 250;          // held briefly, then let go (some wait for the release)
+        g_skipThread = t;
+        g_fallbackScript = name;
+        g_fallbackAt = GetTickCount() + 3000;
+        Log("Mission pass: %s gets its debug skip key", name.c_str());
+        return MissionResult::Done;
+    }
+    return PassByTable(t, name);
+}
+
+void TickMissionPass()
+{
+    if (!g_fallbackAt || GetTickCount() < g_fallbackAt) return;
+    g_fallbackAt = 0;
+    g_skipThread = nullptr;
+    int reads = g_skipReads.load();
+    std::string name;
+    uint8_t* t = MissionThread(&name);
+    Log("Mission pass: debug skip read %d times by %s%s", reads, g_fallbackScript.c_str(),
+        t && name == g_fallbackScript ? " (still running)" : " (ended)");
+    if (!reads && t && name == g_fallbackScript) {
+        MissionResult r = PassByTable(t, name);
+        if (r != MissionResult::Done) Features::NotifyPush(T("This mission can't be passed from the menu"));
+    }
+}
+
+namespace {
+MissionResult PassByTable(uint8_t* t, const std::string& name)
+{
     const PassEntry* e = nullptr;
     for (const PassEntry& p : kPass)
         if (_stricmp(p.script, name.c_str()) == 0) { e = &p; break; }
@@ -184,5 +301,6 @@ MissionResult MissionPass()
     statics[e->var] = (uint32_t)e->value;
     return MissionResult::Done;
 }
+} // namespace
 
 } // namespace Game
