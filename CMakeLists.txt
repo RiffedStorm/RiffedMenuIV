@@ -54,11 +54,11 @@ add_library(core_objs OBJECT
     src/blur.cpp
     src/locations.cpp src/update.cpp
     src/mem.cpp src/mission.cpp src/combat.cpp src/weapontune.cpp)
-target_link_libraries(core_objs PUBLIC imgui)
+target_link_libraries(core_objs PUBLIC imgui minhook)
 target_compile_options(core_objs PRIVATE -Wa,-I${CMAKE_SOURCE_DIR}/assets/fonts ${WARNINGS})
 
 add_library(RiffedMenuIV-core SHARED $<TARGET_OBJECTS:core_objs> src/log.cpp)
-target_link_libraries(RiffedMenuIV-core PRIVATE imgui d3d9 dwmapi gdi32 imm32 shell32 winhttp)
+target_link_libraries(RiffedMenuIV-core PRIVATE imgui minhook d3d9 dwmapi gdi32 imm32 shell32 winhttp)
 target_compile_options(RiffedMenuIV-core PRIVATE ${WARNINGS})
 target_link_options(RiffedMenuIV-core PRIVATE ${STATIC_LINK})
 set_target_properties(RiffedMenuIV-core PROPERTIES PREFIX "" OUTPUT_NAME "RiffedMenuIV-core")

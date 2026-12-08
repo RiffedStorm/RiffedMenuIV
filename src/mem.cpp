@@ -60,6 +60,8 @@ bool PrintableName(const char* s)
 
 } // namespace
 
+uint8_t* Find(const char* name, const char* pattern) { return g_textBegin ? FindOne(name, pattern) : nullptr; }
+
 bool Readable(const void* p, size_t n)
 {
     if (!p || (uintptr_t)p < 0x10000) return false;

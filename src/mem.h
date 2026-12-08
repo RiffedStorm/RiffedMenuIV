@@ -45,6 +45,9 @@ constexpr int kWeaponInfoCount = 60;
 uint8_t* WeaponInfo(int id);        // nullptr if unknown or the table didn't check out
 bool     WeaponInfoOk();
 
+// The one match of a byte pattern ("8B 3D ? ? ? ?") in GTAIV.exe's code, nullptr (logged) otherwise.
+uint8_t* Find(const char* name, const char* pattern);
+
 // Reads that can't crash: the range must be committed, readable memory.
 bool Readable(const void* p, size_t n);
 

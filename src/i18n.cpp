@@ -371,9 +371,9 @@ const Pair kPolish[] = {
 
     // Weapon tuning
     { "Weapon tuning", "Ulepszenia broni" },
-    { "Fast reload", "Szybkie przeładowanie" }, { "Reloading takes a quarter of the time.", "Przeładowanie trwa cztery razy krócej." },
+    { "No reloading", "Bez przeładowania" }, { "Your magazine refills from your spare ammo, so you never have to reload. Ammo is still used up.", "Magazynek uzupełnia się z zapasu amunicji, więc nie trzeba przeładowywać. Amunicja nadal się zużywa." },
     { "Rapid fire", "Szybki ogień" }, { "Guns fire about three times as fast.", "Broń strzela mniej więcej trzy razy szybciej." },
-    { "Perfect accuracy", "Idealna celność" }, { "No bullet spread: shots land where the crosshair points.", "Bez rozrzutu: pociski trafiają tam, gdzie celownik." },
+    { "Perfect accuracy", "Idealna celność" }, { "No bullet spread for you: shots land where the crosshair points. Other people's aim is unchanged.", "Bez rozrzutu dla ciebie: pociski trafiają tam, gdzie celownik. Celność innych się nie zmienia." },
     { "Damage %.1fx", "Obrażenia %.1fx" }, { "Damage multiplier", "Mnożnik obrażeń" },
     { "These change the weapons themselves, so other people's guns change too.", "To zmienia samą broń, więc broń innych postaci też się zmienia." },
     { "Not available: the game's weapon data wasn't found.", "Niedostępne: nie znaleziono danych broni w grze." },

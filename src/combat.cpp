@@ -165,7 +165,17 @@ void LoadCalibration()
 {
     g_loaded = true;
     unsigned vt = 0; int hp, ho, hr, pp, po, pr;
-    if (sscanf(g_toggles.aimCal, "%X|%d,%d,%d|%d,%d,%d", &vt, &hp, &ho, &hr, &pp, &po, &pr) != 7 || !vt) return;
+    // Built in: the Complete Edition's aiming camera (vtable +A9B4A8) keeps pitch at +0x304 and heading
+    // at +0x308, in radians (found by the nudge test, 2026-12-08). The setup only runs for other versions.
+    const char* cal = g_toggles.aimCal[0] ? g_toggles.aimCal : "A9B4A8|-1,776,0|-1,772,0";
+    if (sscanf(cal, "%X|%d,%d,%d|%d,%d,%d", &vt, &hp, &ho, &hr, &pp, &po, &pr) != 7 || !vt) return;
+    if (!g_toggles.aimCal[0]) {
+        g_head = { true, vt, { (int16_t)hp, (int16_t)ho }, hr };
+        g_pitch = { true, vt, { (int16_t)pp, (int16_t)po }, pr };
+        g_state = kCalReady;
+        Log("Aimbot: using the built-in camera fields (%s)", cal);
+        return;
+    }
     g_head = { true, vt, { (int16_t)hp, (int16_t)ho }, hr };
     if (pp != -9) g_pitch = { true, vt, { (int16_t)pp, (int16_t)po }, pr };
     g_state = kCalReady;
@@ -365,7 +375,8 @@ bool Visible(int me, int ped)
     DWORD now = GetTickCount();
     auto it = g_seen.find(ped);
     if (it != g_seen.end() && now - it->second.first < 150) return it->second.second;
-    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped);
+    // The player's own "spotted" list isn't always kept up, so it also counts when they can see us.
+    bool vis = NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, me, ped) || NATIVE(bool, HAS_CHAR_SPOTTED_CHAR, ped, me);
     g_seen[ped] = { now, vis };
     return vis;
 }
@@ -430,6 +441,7 @@ void Aim(int me, const View& v, uint8_t* cam)
     if (!pool) return;
     float cosFov = cosf(std::clamp(g_toggles.aimFov, 1.0f, 90.0f) / kDeg);
     Target best{};
+    int seen = 0, notAllowed = 0, hidden = 0;   // why nobody was picked, for the log
     float bestScore = 1e9f;
     bool lockedOk = false;
     for (int i = 0; i < pool->size; ++i) {
@@ -442,7 +454,8 @@ void Aim(int me, const View& v, uint8_t* cam)
         float bd[3] = { body[0] - v.pos[0], body[1] - v.pos[1], body[2] - v.pos[2] };
         float bdist = sqrtf(Dot(bd, bd));
         if (bdist < 1.0f || bdist > g_toggles.aimDist + 2.0f || Dot(bd, v.fwd) / bdist < cosFov - 0.05f) continue;
-        if (!Allowed(me, ped)) continue;
+        ++seen;
+        if (!Allowed(me, ped)) { ++notAllowed; continue; }
         float p[3];
         AimPoint(ped, p);
         float d[3] = { p[0] - v.pos[0], p[1] - v.pos[1], p[2] - v.pos[2] };
@@ -450,12 +463,21 @@ void Aim(int me, const View& v, uint8_t* cam)
         if (dist < 1.0f || dist > g_toggles.aimDist) continue;
         float c = Dot(d, v.fwd) / dist;
         if (c < cosFov) continue;
-        if (g_toggles.aimVisible && !Visible(me, ped)) continue;
+        if (g_toggles.aimVisible && !Visible(me, ped)) { ++hidden; continue; }
         float score = acosf(std::clamp(c, -1.0f, 1.0f));
         if (ped == g_locked) { best = { ped, p[0], p[1], p[2], dist, score }; lockedOk = true; break; }
         if (score < bestScore) { bestScore = score; best = { ped, p[0], p[1], p[2], dist, score }; }
     }
-    if (!best.ped) { g_locked = 0; return; }
+    if (!best.ped) {
+        g_locked = 0;
+        static DWORD lastWhy = 0;
+        DWORD now = GetTickCount();
+        if (seen && now - lastWhy > 5000) {
+            lastWhy = now;
+            Log("Aimbot: %d people near the crosshair, none picked (%d not in the chosen groups, %d not visible)", seen, notAllowed, hidden);
+        }
+        return;
+    }
     if (!lockedOk && g_locked != best.ped) g_locked = best.ped;
 
     float dx = best.x - v.pos[0], dy = best.y - v.pos[1], dz = best.z - v.pos[2];
