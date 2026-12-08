@@ -30,6 +30,7 @@ void TeleportToWaypoint();
 void TeleportTo(float x, float y, float z, bool exactZ, float heading);
 void SetMoney(int amount);
 void BoostVehicle();
+void BoostVehicleHold();   // small push, called repeatedly while the boost key is held
 void SetCarColour(int slot, int colour);  // slot 0 primary, 1 secondary, 2-3 extra (accent) colours
 void CleanVehicle();
 

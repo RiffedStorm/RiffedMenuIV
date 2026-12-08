@@ -58,7 +58,7 @@ struct Toggles {
     // Interface
     int   menuKey    = 0x73;   // VK_F4
     int   noclipKey  = 0x74;   // VK_F5
-    int   boostKey   = 0xA0;   // VK_LSHIFT: vehicle boost, one per press
+    int   boostKey   = 0x47;   // G (the horn): tap = one boost, hold = continuous boost
     float textScale  = 1.0f;
     float opacity    = 1.0f;
     int   accent     = 0;      // Theme preset: 0 Liberty amber

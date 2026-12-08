@@ -781,6 +781,15 @@ void BoostVehicle()
     NATIVE(void, SET_CAR_FORWARD_SPEED, g_veh, speed + 20.0f);   // m/s, about +70 km/h
 }
 
+void BoostVehicleHold()
+{
+    if (!VehicleExists(g_veh)) return;
+    float speed = 0;
+    NATIVE(void, GET_CAR_SPEED, g_veh, &speed);
+    const float kMax = 80.0f;                                    // m/s, about 290 km/h
+    if (speed < kMax) NATIVE(void, SET_CAR_FORWARD_SPEED, g_veh, std::min(speed + 3.0f, kMax));
+}
+
 void SetCarColour(int slot, int colour)
 {
     if (!VehicleExists(g_veh)) return;

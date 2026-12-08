@@ -47,7 +47,7 @@ Then start the game, load a save and press **F4**.
 |---|---|
 | F4 | Open or close the menu |
 | F5 | Noclip on or off |
-| Left Shift | Vehicle boost (in a vehicle) |
+| G | Vehicle boost: tap for one, hold for a steady boost |
 | W A S D | Noclip: move where the camera looks |
 | Space / Ctrl | Noclip: up / down |
 | Shift | Noclip: faster |

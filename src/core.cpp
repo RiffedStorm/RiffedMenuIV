@@ -106,12 +106,18 @@ void PollToggleKey()
     }
     ncWas = nc;
 
-    // Vehicle boost, one per press. Skipped while noclip is on (Shift is its speed key there).
+    // Vehicle boost: a tap gives one boost; held for a second it keeps pushing (every 100 ms,
+    // up to about 290 km/h). Skipped while noclip is on.
     static bool bWas = true;
+    static DWORD bDownAt = 0, bLast = 0;
     int bk = g_toggles.boostKey;
     bool b = bk && bk != g_toggles.menuKey && bk != nk && (GetAsyncKeyState(bk) & 0x8000) != 0;
-    if (b && !bWas && !Menu::IsOpen() && !g_toggles.noclip && GetForegroundWindow() == g_hwnd)
-        Features::Queue(Game::BoostVehicle);
+    bool active = !Menu::IsOpen() && !g_toggles.noclip && GetForegroundWindow() == g_hwnd;
+    DWORD now = GetTickCount();
+    if (b && active) {
+        if (!bWas) { Features::Queue(Game::BoostVehicle); bDownAt = bLast = now; }
+        else if (now - bDownAt >= 1000 && now - bLast >= 100) { Features::Queue(Game::BoostVehicleHold); bLast = now; }
+    }
     bWas = b;
 }
 
