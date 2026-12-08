@@ -106,7 +106,7 @@ void PollToggleKey()
     }
     ncWas = nc;
 
-    // Vehicle boost: a tap gives one boost; held for a second it keeps pushing (every 100 ms,
+    // Vehicle boost: a tap gives one boost; held for half a second it keeps pushing (every 100 ms,
     // up to about 290 km/h). Skipped while noclip is on.
     static bool bWas = true;
     static DWORD bDownAt = 0, bLast = 0;
@@ -116,7 +116,7 @@ void PollToggleKey()
     DWORD now = GetTickCount();
     if (b && active) {
         if (!bWas) { Features::Queue(Game::BoostVehicle); bDownAt = bLast = now; }
-        else if (now - bDownAt >= 1000 && now - bLast >= 100) { Features::Queue(Game::BoostVehicleHold); bLast = now; }
+        else if (now - bDownAt >= 500 && now - bLast >= 100) { Features::Queue(Game::BoostVehicleHold); bLast = now; }
     }
     bWas = b;
 }
