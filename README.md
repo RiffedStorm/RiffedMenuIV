@@ -33,7 +33,7 @@ Works in GTA IV, The Lost and Damned and The Ballad of Gay Tony.
 
 You need three things in the game folder (the one with `GTAIV.exe`):
 
-1. **An ASI loader.** [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases) comes with one, and it's worth having anyway.
+1. **[FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases) with Vulkan turned on.** It's required, and it also brings the ASI loader. Install FusionFix first, start the game, turn on Vulkan in FusionFix's graphics settings and restart, **before** you add RiffedMenu IV. Without Vulkan (on the game's normal DirectX 9), the game crashes on startup with RiffedMenu IV installed.
 2. **ScriptHook for the Complete Edition**, which comes in two downloads:
    - `ScriptHook.dll` from [GTA IV .Net ScriptHook](https://hazardx.com/files/gta4_net_scripthook-83). You only need `ScriptHook.dll` from it.
    - `aCompleteEditionHook.asi` from the [Compatibility Patch for GTA IV Complete Edition](https://www.lcpdfr.com/downloads/gta4mods/g17media/26726-compatibility-patch-for-gta-iv-complete-edition/).
@@ -69,8 +69,9 @@ RiffedMenu IV writes `RiffedMenuIV.log` in the game folder. Send that file to wh
 
 - **The menu opens, but nothing changes in the game:** ScriptHook isn't installed. In the menu, Settings > Diagnostics shows "ScriptHook: not available".
 - **The menu doesn't open:** check that the ASI loader is installed and that `RiffedMenuIV.asi` is next to `GTAIV.exe`.
+- **The game crashes or closes at startup (black window):** turn on Vulkan in FusionFix. Take `RiffedMenuIV.asi` out of the game folder, start the game, turn on Vulkan in FusionFix's graphics settings, quit, then put `RiffedMenuIV.asi` back.
 
-Tested on the Steam Complete Edition (1.2.0.59) with FusionFix.
+Tested on the Steam Complete Edition (1.2.0.59) with FusionFix on Vulkan.
 
 ## Building from source
 
